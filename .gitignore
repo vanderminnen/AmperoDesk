@@ -1,0 +1,10 @@
+# Build output
+.build/
+dist/
+*.xcodeproj/
+xcuserdata/
+
+# Local Freebuff and macOS files
+.freebuff/
+.cloud-attachments/
+.DS_Store

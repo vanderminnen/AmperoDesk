@@ -41,6 +41,15 @@ struct StompGoal: Identifiable {
             isRecommended: false
         ),
         StompGoal(
+            id: "footswitches",
+            title: "FS 1–3 + Tuner",
+            subtitle: "FS 1 slot · FS 2 slot · FS 3 slot · Tuner",
+            why: "Turn the effects on FS 1, FS 2 and FS 3 of the Stomp on and off, and open the Tuner.",
+            icon: "hand.tap.fill",
+            templateID: "stomp-footswitches",
+            isRecommended: false
+        ),
+        StompGoal(
             id: "navigate",
             title: "Browse patches",
             subtitle: "Bank − · Bank + · Patch − · Tap tempo",

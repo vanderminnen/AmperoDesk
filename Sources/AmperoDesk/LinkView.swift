@@ -353,7 +353,7 @@ struct LinkView: View {
         return Panel(padding: 16) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
-                    SectionTitle(title: "How the switches connect", subtitle: "Line from each Control footswitch to the Stomp", icon: "point.topleft.down.curvedto.point.bottomright.up")
+                    SectionTitle(title: "How the switches connect", subtitle: "All 7 footswitches: 3 on the Stomp, 4 on the Control", icon: "point.topleft.down.curvedto.point.bottomright.up")
                     Spacer(minLength: 0)
                     Text("MAP BANK")
                         .font(.system(size: 9, weight: .bold, design: .monospaced))
@@ -386,6 +386,30 @@ struct LinkView: View {
                 Text("Showing bank \(shown.index + 1) · \(shownName)")
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .foregroundStyle(Palette.muted)
+                // The Stomp's own three footswitches. With the four Control
+                // switches below that makes 7 footswitches in all.
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Text("AMPERO II STOMP · OWN SWITCHES (FS 1–3)")
+                            .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                            .tracking(1.0)
+                            .foregroundStyle(Palette.teal)
+                        Spacer(minLength: 8)
+                        Text(stompPatchTitle)
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(Palette.muted)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                    VStack(spacing: 8) {
+                        ForEach(0..<3, id: \.self) { fs in
+                            stompOwnRow(fs)
+                        }
+                    }
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.18)))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Palette.stroke, lineWidth: 1))
                 HStack(spacing: 0) {
                     Text("AMPERO CONTROL")
                         .font(.system(size: 9, weight: .heavy, design: .monospaced))
@@ -403,7 +427,7 @@ struct LinkView: View {
                         linkRow(fs)
                     }
                 }
-                Text("Pick the bank to show in MAP BANK above: the open bank on the Ampero Control page, or any saved bank. This does not change the bank on the Control page. Right-click a row to pick a different message for that footswitch; the change goes into the bank the map shows. A switch the wizard picked shows as DRAFT (dotted line) until you press Put in bank. A switch and its line light up while its message comes in.")
+                Text("The three Ampero II Stomp switches work on the pedal itself: no cable, and the LED is the colour it shows in this patch. Click a Stomp switch to step on it; it sends the same MIDI message as the real switch. Right-click a Stomp switch row to pick what that switch does in this patch. The four Ampero Control switches send their messages to the Stomp over the link; click the FS switch to step on it, or right-click the row to pick a different message for it. Pick the bank to show in MAP BANK above: the open bank on the Ampero Control page, or any saved bank. This does not change the bank on the Control page. A switch the wizard picked shows as DRAFT (dotted line) until you press Put in bank. A switch and its line light up while its message comes in.")
                     .font(.system(size: 10))
                     .foregroundStyle(Palette.muted.opacity(0.9))
             }
@@ -501,205 +525,146 @@ struct LinkView: View {
                 .stroke(link == nil ? Palette.stroke : link!.color.opacity(live ? 0.8 : 0.35), lineWidth: 1))
         }
         .contentShape(Rectangle())
-        .contextMenu { mapMenu(fs) }
+        .contextMenu { ControlFSMenu(control: control, midi: midi, fs: fs, bankIndex: shownBank.index) }
         .help("Click the FS \(fs + 1) switch to step on it. Right-click the row to pick a different message for footswitch \(fs + 1).")
+    }
+
+    /// The open patch on the Stomp: "P00-1 · Ampero Strikes!".
+    private var stompPatchTitle: String {
+        guard let number = midi.currentPresetNumber else { return "Patch on the Stomp not read yet" }
+        let label = patchLabel(number)
+        return midi.currentPresetName.isEmpty ? label : "\(label) · \(midi.currentPresetName)"
+    }
+
+    /// One of the Stomp's own footswitches (0...2) in the map: what it does in
+    /// the open patch. Click it to step on it.
+    private func stompOwnRow(_ fs: Int) -> some View {
+        let infos = PedalTheme.footswitches(from: midi)
+        let info = infos.indices.contains(fs)
+            ? infos[fs]
+            : PedalFootswitchInfo(id: fs, title: "OFF", detail: "No function", color: Palette.muted,
+                                  lit: false, flashing: false, action: .none)
+        let on = info.lit
+        let color = info.color
+        let isSlot: Bool = {
+            switch info.action {
+            case .slot, .slots: return true
+            default: return false
+            }
+        }()
+        let title = isSlot ? "\(info.title) · \(on ? "ON" : "OFF")" : info.title
+        return HStack(spacing: 0) {
+            // The Stomp footswitch. Click it to step on it.
+            Button {
+                PedalTheme.press(info.action, midi: midi)
+            } label: {
+                VStack(spacing: 2) {
+                    HStack(spacing: 5) {
+                        ZStack {
+                            Circle().fill(on ? color.opacity(0.35) : Color.white.opacity(0.07))
+                            Circle().stroke(on ? color : Color.white.opacity(0.22), lineWidth: on ? 2 : 1)
+                            Text("\(fs + 1)")
+                                .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                                .foregroundStyle(on ? Color.black.opacity(0.85) : Palette.text)
+                        }
+                        .frame(width: 22, height: 22)
+                        Text("FS \(fs + 1)")
+                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Palette.text)
+                    }
+                    Text(info.title)
+                        .font(.system(size: 8, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Palette.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                }
+                .frame(width: 118)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(on ? color.opacity(0.12) : Color.white.opacity(0.04)))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .stroke(on ? color.opacity(0.7) : Palette.stroke, lineWidth: 1))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            // Built in: no cable. A short label sits where the line is.
+            HStack(spacing: 6) {
+                Rectangle()
+                    .fill(Palette.stroke)
+                    .frame(height: 1)
+                    .frame(maxWidth: .infinity)
+                Text("ON THE PEDAL")
+                    .font(.system(size: 8, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Palette.muted.opacity(0.75))
+                    .fixedSize()
+                Rectangle()
+                    .fill(Palette.stroke)
+                    .frame(height: 1)
+                    .frame(maxWidth: .infinity)
+            }
+            .frame(maxWidth: .infinity)
+
+            // What it does in this patch.
+            HStack(spacing: 8) {
+                Image(systemName: Self.stompRowIcon(info.action))
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(color)
+                    .frame(width: 20)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Palette.text)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Text(info.detail.isEmpty ? "Stomp footswitch" : info.detail)
+                        .font(.system(size: 9))
+                        .foregroundStyle(Palette.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .frame(width: 300, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(color.opacity(0.08)))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(color.opacity(0.35), lineWidth: 1))
+        }
+        .contentShape(Rectangle())
+        .contextMenu { StompFSMenu(midi: midi, fs: fs) }
+        .help("Stomp FS \(fs + 1): \(info.title) · \(info.detail). Click to step on it. Right-click to pick what this switch does in this patch.")
+    }
+
+    /// A picture for a Stomp footswitch function in the map.
+    private static func stompRowIcon(_ action: PedalAction) -> String {
+        switch action {
+        case .slot, .slots: return "power"
+        case .scene: return "square.stack.3d.up"
+        case .tap: return "hand.tap"
+        case .tuner: return "tuningfork"
+        case .looper: return "repeat"
+        case .patchUp, .patchDown, .patchInBank: return "rectangle.stack"
+        case .bankUp, .bankDown: return "arrow.left.arrow.right"
+        case .none: return "minus.circle"
+        }
     }
 
     // MARK: - Right-click a row to change its message
 
-    /// The footswitch setup for a switch type: switch mode plus its messages.
-    /// nil when the choice has nothing to send.
+    // The wizard model types and helpers are shared with the Ampero Control
+    // footswitch right-click menu (ControlFSMenu.swift).
+    private typealias Choice = ControlFSChoice
+    private typealias SwitchKind = ControlSwitchKind
+    private typealias CustomCC = ControlCustomCC
+    private typealias StompFunction = ControlStompFunction
+
+    private static let functions = ControlFSTargets.functions
+
+    private func function(_ id: String) -> StompFunction? { ControlFSTargets.function(id) }
     private func buildConfig(choice: Choice, kind: SwitchKind, custom: CustomCC) -> FootswitchConfig? {
-        if kind == .cc {
-            return ControlTemplate.single(custom.number, custom.value, route: .midi)
-        }
-        switch choice {
-        case .none:
-            return nil
-        case .slot(let slot):
-            let cc = StompCC.slotBase + slot
-            switch kind {
-            case .onOff: return AmperoControlBLE.config(cc: cc, on: 127, off: 0, mode: .toggle)
-            case .momentary: return AmperoControlBLE.config(cc: cc, on: 127, off: 0, mode: .momentary)
-            default: return AmperoControlBLE.config(cc: cc, on: 127, off: 0, mode: .single)
-            }
-        case .looper(let key):
-            guard kind != .hold else { return nil }
-            return AmperoControlBLE.config(cc: key.cc, on: key.value, off: 0, mode: .single)
-        case .function(let id):
-            guard let f = function(id) else { return nil }
-            switch kind {
-            case .onOff:
-                return AmperoControlBLE.config(cc: f.cc, on: 127, off: 0, mode: .toggle)
-            case .momentary:
-                guard f.toggle else { return nil }
-                return AmperoControlBLE.config(cc: f.cc, on: 127, off: 0, mode: .momentary)
-            case .hold:
-                guard !f.toggle else { return nil }
-                return AmperoControlBLE.config(cc: f.cc, on: f.value, off: f.value, mode: .hold)
-            default:
-                return AmperoControlBLE.config(cc: f.cc, on: f.value, off: 0, mode: .single)
-            }
-        case .rhythm(let number):
-            let kindMode: FootswitchMode = kind == .hold ? .hold : .single
-            return AmperoControlBLE.config(cc: StompCC.drumRhythm, on: number, off: number, mode: kindMode)
-        case .patch(let patch):
-            return FootswitchConfig(mode: .single,
-                                    groupA: [ControlTemplate.action(0, patch / 128, route: .midi),
-                                             ControlTemplate.program(patch % 128, route: .midi)],
-                                    groupB: [])
-        }
+        ControlFSTargets.buildConfig(choice: choice, kind: kind, custom: custom)
     }
-
-    /// Write one footswitch of the bank the map shows (saved bank or open bank).
-    private func setMapSwitch(_ fs: Int, choice: Choice, kind: SwitchKind, custom: CustomCC = CustomCC()) {
-        guard let config = buildConfig(choice: choice, kind: kind, custom: custom) else { return }
-        let index = shownBank.index
-        control.updateBank(index) { bank in
-            guard bank.footswitches.indices.contains(fs) else { return }
-            bank.footswitches[fs] = config
-        }
-        appliedBank = nil
-    }
-
-    /// Write one free MIDI message (not a Stomp command) to footswitch `fs` of
-    /// the bank the map shows: a Program Change or a Control Change on the MIDI jack.
-    private func setFreeSwitch(_ fs: Int, type: MidiActionType, data1: Int, data2: Int = 0) {
-        let index = shownBank.index
-        let config = AmperoControlBLE.freeConfig(type: type, channel: 0, data1: data1, data2: data2, route: .midi)
-        control.updateBank(index) { bank in
-            guard bank.footswitches.indices.contains(fs) else { return }
-            bank.footswitches[fs] = config
-        }
-        appliedBank = nil
-    }
-
-    /// Take footswitch `fs` off the bank the map shows and leave it empty.
-    private func clearMapSwitch(_ fs: Int) {
-        let index = shownBank.index
-        control.updateBank(index) { bank in
-            guard bank.footswitches.indices.contains(fs) else { return }
-            bank.footswitches[fs] = FootswitchConfig()
-        }
-        appliedBank = nil
-    }
-
-    /// The wizard choice that matches the message footswitch `fs` sends now.
-    private func currentChoice(_ fs: Int) -> Choice? {
-        let bank = shownBank
-        if let slot = control.slot(ofFootswitch: fs, in: bank) { return .slot(slot) }
-        if let key = control.looperKey(ofFootswitch: fs, in: bank) { return .looper(key) }
-        if let patch = control.patch(ofFootswitch: fs, in: bank) { return .patch(patch) }
-        guard let sent = control.stompCC(ofFootswitch: fs, in: bank) else { return nil }
-        if sent.cc == StompCC.drumRhythm { return .rhythm(sent.value) }
-        if let f = Self.functions.first(where: { $0.cc == sent.cc }) { return .function(f.id) }
-        return nil
-    }
-
-    private func slotTitle(_ slot: Int) -> String {
-        let name = midi.slotNames.indices.contains(slot) ? (midi.slotNames[slot] ?? "") : ""
-        return "\(AmperoControlBLE.slotLabel(slot)) · \(name.isEmpty ? "Effect" : name)"
-    }
-
-    private var patchChoices: [Int] {
-        let bank = (midi.currentPresetNumber ?? 0) / 3
-        return Array((bank * 3)..<(bank * 3 + 3))
-    }
-
-    /// The right-click menu of a map row: pick a different message for this footswitch.
-    @ViewBuilder
-    private func mapMenu(_ fs: Int) -> some View {
-        let bank = shownBank
-        let bankLabel = bank.name.isEmpty ? "No name" : bank.name
-        Section("Footswitch \(fs + 1) · bank \(bank.index + 1) · \(bankLabel)") {
-            Menu("Effect on the Stomp · on / off (Toggle)") {
-                ForEach(0..<12, id: \.self) { slot in
-                    Button(slotTitle(slot)) { setMapSwitch(fs, choice: .slot(slot), kind: .onOff) }
-                }
-            }
-            Menu("Effect on the Stomp · hold to act (Momentary)") {
-                ForEach(0..<12, id: \.self) { slot in
-                    Button(slotTitle(slot)) { setMapSwitch(fs, choice: .slot(slot), kind: .momentary) }
-                }
-            }
-            Menu("Effect on the Stomp · one message (Single)") {
-                ForEach(0..<12, id: \.self) { slot in
-                    Button(slotTitle(slot)) { setMapSwitch(fs, choice: .slot(slot), kind: .single) }
-                }
-            }
-            Menu("Looper key") {
-                Button("Looper REC / DUB · CC 63 = 127") { setMapSwitch(fs, choice: .looper(.rec), kind: .single) }
-                Button("Looper PLAY · CC 64 = 127") { setMapSwitch(fs, choice: .looper(.play), kind: .single) }
-                Button("Looper STOP · CC 64 = 0") { setMapSwitch(fs, choice: .looper(.stop), kind: .single) }
-            }
-            Menu("Drum machine") {
-                Button("Drum play / stop (Toggle)") { setMapSwitch(fs, choice: .function("drumPlay"), kind: .onOff) }
-                Button("Drum page (Toggle)") { setMapSwitch(fs, choice: .function("drumMenu"), kind: .onOff) }
-                Menu("Drum rhythm · one rhythm") {
-                    ForEach(StompDrumRhythm.genres, id: \.self) { genre in
-                        Menu(genre) {
-                            ForEach(StompDrumRhythm.rhythms(in: genre)) { rhythm in
-                                Button(rhythm.menuTitle) { setMapSwitch(fs, choice: .rhythm(rhythm.id), kind: .single) }
-                            }
-                        }
-                    }
-                }
-            }
-            Menu("Patch of the Stomp bank") {
-                ForEach(patchChoices, id: \.self) { patch in
-                    Button("Patch \(patchLabel(patch)) · CC 0 = \(patch / 128) + PC \(patch % 128)") {
-                        setMapSwitch(fs, choice: .patch(patch), kind: .single)
-                    }
-                }
-            }
-            Menu("Stomp function") {
-                ForEach(Self.functions) { f in
-                    Button("\(f.name) · \(f.detail)") {
-                        setMapSwitch(fs, choice: .function(f.id), kind: f.toggle ? .onOff : .single)
-                    }
-                }
-            }
-            Menu("Step or repeat (Single / Hold)") {
-                ForEach(Self.functions.filter { !$0.toggle }) { f in
-                    Button("\(f.name) · one message (Single)") {
-                        setMapSwitch(fs, choice: .function(f.id), kind: .single)
-                    }
-                    Button("\(f.name) · hold to repeat (Hold)") {
-                        setMapSwitch(fs, choice: .function(f.id), kind: .hold)
-                    }
-                }
-            }
-            Menu("MIDI only · send to another device, not the Stomp") {
-                ForEach([0, 1, 2], id: \.self) { program in
-                    Button("Program Change \(program)\(program == 0 ? " (amp patch 00)" : "") · channel 1 · MIDI jack") {
-                        setFreeSwitch(fs, type: .programChange, data1: program)
-                    }
-                }
-                Menu("Other program (0–127)") {
-                    ForEach(0..<128, id: \.self) { program in
-                        Button("Program Change \(program)") {
-                            setFreeSwitch(fs, type: .programChange, data1: program)
-                        }
-                    }
-                }
-                Divider()
-                Button("Control Change 80 = 127 · channel 1 · MIDI jack") {
-                    setFreeSwitch(fs, type: .controlChange, data1: 80, data2: 127)
-                }
-            }
-            if let current = currentChoice(fs) {
-                Menu("Switch type of this message") {
-                    ForEach(availableKinds(current).filter { $0 != .cc }) { kind in
-                        Button(kind.title) { setMapSwitch(fs, choice: current, kind: kind) }
-                    }
-                }
-            }
-            Divider()
-            Button("Clear footswitch \(fs + 1) (leave empty)") { clearMapSwitch(fs) }
-                .disabled(linkInfo(fs) == nil)
-        }
-    }
-
     // MARK: - Wizard model
 
     /// The four setups the wizard can build.
@@ -743,106 +708,6 @@ struct LinkView: View {
             case .looper: return Palette.violet
             }
         }
-    }
-
-    /// One footswitch in the wizard plan, before it goes into a bank.
-    private enum Choice: Equatable {
-        case none
-        case slot(Int)
-        case looper(StompLooperKey)
-        case function(String)
-        case rhythm(Int)
-        case patch(Int)
-    }
-
-    /// How the Control footswitch itself works. The names on the Ampero
-    /// Control page are Toggle, Single, Momentary and Hold.
-    private enum SwitchKind: String, CaseIterable, Identifiable {
-        case onOff, single, momentary, hold, cc
-
-        var id: String { rawValue }
-
-        var title: String {
-            switch self {
-            case .onOff: return "On / off (Toggle)"
-            case .single: return "One message (Single)"
-            case .momentary: return "Hold to act (Momentary)"
-            case .hold: return "Press once, hold to repeat (Hold)"
-            case .cc: return "Custom CC"
-            }
-        }
-
-        var explain: String {
-            switch self {
-            case .onOff:
-                return "Press once and it sends ON (value 127). Press again and it sends OFF (value 0). Good for an effect: the first press turns it on, the next turns it off."
-            case .single:
-                return "Each press sends the same one message. Good for a patch, a scene, a looper key or a drum rhythm."
-            case .momentary:
-                return "ON (value 127) goes out while you hold the switch down. OFF (value 0) goes out when you let go. The effect stays on only while you hold."
-            case .hold:
-                return "A quick press sends the message once. Hold the switch down and the message repeats over and over. Good for stepping patches or banks, or for Tap tempo."
-            case .cc:
-                return "Send a Control Change that you pick: a number (0–127) and a value (0–127). Use it for a Stomp function that is not in the list."
-            }
-        }
-
-        var icon: String {
-            switch self {
-            case .onOff: return "power"
-            case .single: return "1.circle"
-            case .momentary: return "hand.tap"
-            case .hold: return "repeat"
-            case .cc: return "slider.horizontal.3"
-            }
-        }
-
-        var color: Color {
-            switch self {
-            case .onOff: return Palette.accent
-            case .single: return Palette.teal
-            case .momentary: return Palette.green
-            case .hold: return Palette.violet
-            case .cc: return Palette.accent
-            }
-        }
-    }
-
-    private struct CustomCC: Equatable {
-        var number: Int = 48
-        var value: Int = 127
-    }
-
-    private struct StompFunction: Identifiable {
-        let id: String
-        let name: String
-        let detail: String
-        let cc: Int
-        let value: Int
-        let toggle: Bool
-        let icon: String
-        let color: Color
-    }
-
-    private static let functions: [StompFunction] = [
-        StompFunction(id: "tap", name: "Tap tempo", detail: "Tap the tempo", cc: StompCC.tapTempo, value: 127, toggle: false, icon: "hand.tap", color: Palette.accent),
-        StompFunction(id: "tuner", name: "Tuner", detail: "Tuner on / off", cc: StompCC.tuner, value: 127, toggle: true, icon: "tuningfork", color: Palette.teal),
-        StompFunction(id: "looperMenu", name: "Looper page", detail: "Open / close the looper", cc: StompCC.looperMenu, value: 127, toggle: true, icon: "repeat", color: Palette.muted),
-        StompFunction(id: "undo", name: "Undo / Redo", detail: "Last overdub", cc: StompCC.looperUndo, value: 127, toggle: false, icon: "arrow.uturn.backward", color: Palette.violet),
-        StompFunction(id: "halfSpeed", name: "Looper ½ Speed", detail: "Half speed on / off", cc: StompCC.looperSpeed, value: 127, toggle: true, icon: "speedometer", color: Palette.violet),
-        StompFunction(id: "reverse", name: "Looper Reverse", detail: "Reverse on / off", cc: StompCC.looperReverse, value: 127, toggle: true, icon: "arrow.uturn.left", color: Palette.violet),
-        StompFunction(id: "drumMenu", name: "Drum machine", detail: "Open / close the drum page", cc: StompCC.drumMenu, value: 127, toggle: true, icon: "metronome", color: Palette.accent),
-        StompFunction(id: "drumPlay", name: "Drum play / stop", detail: "Start / stop the drums", cc: StompCC.drumPlay, value: 127, toggle: true, icon: "play.fill", color: Palette.green),
-        StompFunction(id: "patchDown", name: "Patch −", detail: "Previous patch", cc: StompCC.patchDown, value: 127, toggle: false, icon: "chevron.left", color: Palette.text),
-        StompFunction(id: "patchUp", name: "Patch +", detail: "Next patch", cc: StompCC.patchUp, value: 127, toggle: false, icon: "chevron.right", color: Palette.text),
-        StompFunction(id: "bankDown", name: "Bank −", detail: "Previous Stomp bank", cc: StompCC.bankDown, value: 127, toggle: false, icon: "chevron.left.2", color: Palette.text),
-        StompFunction(id: "bankUp", name: "Bank +", detail: "Next Stomp bank", cc: StompCC.bankUp, value: 127, toggle: false, icon: "chevron.right.2", color: Palette.text),
-        StompFunction(id: "scene2", name: "Scene 2", detail: "Scene 2 of this patch", cc: 25, value: 2, toggle: false, icon: "square.stack.3d.up", color: Palette.teal),
-        StompFunction(id: "scene3", name: "Scene 3", detail: "Scene 3 of this patch", cc: 25, value: 3, toggle: false, icon: "square.stack.3d.up", color: Palette.teal)
-    ]
-
-    private func function(_ id: String) -> StompFunction? {
-        Self.functions.first { $0.id == id }
     }
 
     // MARK: - Wizard card

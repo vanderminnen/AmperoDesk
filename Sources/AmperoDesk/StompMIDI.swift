@@ -417,6 +417,39 @@ final class StompMIDI: ObservableObject {
         return true
     }
 
+    // MARK: - Stomp footswitch functions (patch edit buffer)
+
+    /// Set what Stomp footswitch `fs` (0...2) does in this patch: the Hotone
+    /// edit command 0x01030001 with the click codes of FS 1...3 (u8 fs_func[3]).
+    /// This changes the edit buffer only (preview): the patch on the pedal keeps
+    /// the old switch until Save patch. Undo puts the old function back.
+    @discardableResult
+    func setFootswitchClick(_ fs: Int, to code: UInt8, name: String) -> Bool {
+        guard (0..<3).contains(fs), footswitchClick.indices.contains(fs) else { return false }
+        let old = footswitchClick[fs]
+        guard old != code else { return false }
+        let title = "FS \(fs + 1): \(name)"
+        guard applyFootswitchClick(fs, code, label: "\(title) (preview)") else { return false }
+        record(UUID().uuidString, title,
+               undo: { [weak self] in self?.applyFootswitchClick(fs, old, label: "Undo: \(title)") },
+               redo: { [weak self] in self?.applyFootswitchClick(fs, code, label: "Redo: \(title)") })
+        return true
+    }
+
+    /// Put one click code into the app's copy of the patch and send all three
+    /// click codes to the Stomp. 0xFF = no function.
+    @discardableResult
+    private func applyFootswitchClick(_ fs: Int, _ code: UInt8, label: String) -> Bool {
+        guard isOutputConnected else {
+            addLog("No MIDI output selected")
+            return false
+        }
+        guard (0..<3).contains(fs), footswitchClick.indices.contains(fs) else { return false }
+        footswitchClick[fs] = code
+        sendEditCommand(0x01030001, payload: footswitchClick, label: label)
+        return true
+    }
+
     /// A slot's pedal and its values in the current scene, to put back with Undo.
     private struct SlotSnapshot {
         let code: UInt32?       // nil = the slot is empty

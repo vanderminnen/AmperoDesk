@@ -14,6 +14,7 @@ enum PedalAction: Equatable {
     case patchDown
     case bankUp
     case bankDown
+    case patchInBank(Int)
     case none
 }
 
@@ -137,6 +138,10 @@ enum PedalTheme {
             midi.sendCC(StompCC.bankUp, 127, label: "Bank +")
         case .bankDown:
             midi.sendCC(StompCC.bankDown, 127, label: "Bank −")
+        case .patchInBank(let number):
+            // Patch 1...5 of the bank that is open: the Stomp has 3 per bank.
+            guard let current = midi.currentPresetNumber else { return }
+            midi.sendStompPreset(number: current / 3 * 3 + number)
         case .none:
             break
         }
@@ -178,25 +183,27 @@ enum PedalTheme {
             let s = slotDetails(slot, in: midi)
             return PedalFootswitchInfo(id: fs, title: s.label, detail: s.name, color: s.color,
                                        lit: s.on, flashing: false, action: s.empty ? .none : .slot(slot))
-        case 12:
-            // Ctrl 1: switches the slots marked for this footswitch in tag 8.
+        case 12, 32...37:
+            // Ctrl 1...7 (codes 12 and 32...37): switches the slots marked for
+            // this footswitch in tag 8.
+            let name = code == 12 ? "Ctrl 1" : "Ctrl \(Int(code) - 30)"
             let targets: [Int] = {
                 guard midi.ctrlTargets.indices.contains(fs) else { return [] }
                 return midi.ctrlTargets[fs].enumerated().filter { $0.element }.map { $0.offset }
             }()
             if targets.count == 1 {
                 let s = slotDetails(targets[0], in: midi)
-                return PedalFootswitchInfo(id: fs, title: "Ctrl 1", detail: "\(s.label) · \(s.name)",
+                return PedalFootswitchInfo(id: fs, title: name, detail: "\(s.label) · \(s.name)",
                                            color: s.color, lit: s.on, flashing: false,
                                            action: s.empty ? .none : .slot(targets[0]))
             }
             if targets.isEmpty {
-                return PedalFootswitchInfo(id: fs, title: "Ctrl 1", detail: "No slot set",
+                return PedalFootswitchInfo(id: fs, title: name, detail: "No slot set",
                                            color: grey, lit: false, flashing: false, action: .none)
             }
             let allOn = targets.allSatisfy { midi.slotStates.indices.contains($0) ? midi.slotStates[$0] : false }
             let names = targets.map { slotName($0) }.joined(separator: " + ")
-            return PedalFootswitchInfo(id: fs, title: "Ctrl 1", detail: names,
+            return PedalFootswitchInfo(id: fs, title: name, detail: names,
                                        color: allOn ? green : red, lit: allOn, flashing: false,
                                        action: .slots(targets))
         case 13:
@@ -224,16 +231,14 @@ enum PedalTheme {
             return PedalFootswitchInfo(id: fs, title: "Ctrl Temp Change", detail: "",
                                        color: white, lit: false, flashing: false, action: .none)
         case 22...26:
-            return PedalFootswitchInfo(id: fs, title: "Patch \(code - 21)", detail: "Patch in this bank",
-                                       color: white, lit: false, flashing: false, action: .none)
+            let number = Int(code) - 21
+            return PedalFootswitchInfo(id: fs, title: "Patch \(number)", detail: "Patch \(number) in this bank",
+                                       color: white, lit: false, flashing: false, action: .patchInBank(number))
         case 27...31:
             let scene = Int(code) - 26
             return PedalFootswitchInfo(id: fs, title: "Scene \(scene)", detail: "White solid",
                                        color: white, lit: midi.currentScene == scene - 1, flashing: false,
                                        action: .scene(scene))
-        case 32...37:
-            return PedalFootswitchInfo(id: fs, title: "Ctrl \(code - 30)", detail: "",
-                                       color: white, lit: false, flashing: false, action: .none)
         case 38:
             return PedalFootswitchInfo(id: fs, title: "Patch +", detail: "Next patch",
                                        color: white, lit: false, flashing: false, action: .patchUp)
@@ -793,5 +798,92 @@ struct PedalWindowView: View {
     private func press(_ fs: Int) {
         guard infos.indices.contains(fs) else { return }
         PedalTheme.press(infos[fs].action, midi: midi)
+    }
+}
+
+// MARK: - Right-click menu of a Stomp footswitch
+
+/// Right-click menu of a Stomp footswitch (FS 1...3): pick what the switch
+/// does in the open patch. It is used on the Stomp page tiles and on the
+/// Link Pedals map rows. The pick goes to the edit buffer at once (preview);
+/// Save patch stores it on the Stomp.
+struct StompFSMenu: View {
+    @ObservedObject var midi: StompMIDI
+    let fs: Int
+
+    /// The slot name of a chain position: A1...A6, then B1...B6.
+    private static func fsSlotTitle(_ slot: Int) -> String {
+        (slot < 6 ? "A" : "B") + "\(slot % 6 + 1)"
+    }
+
+    /// The single functions the menu offers, with the Hotone function codes
+    /// (kFSMapFunc, FORMAT.md 6.5). Each one works on a left click of the
+    /// switch (PedalTheme.press).
+    private static let functions: [(code: UInt8, title: String)] = [
+        (13, "Tap tempo"),
+        (18, "Tuner"),
+        (17, "Looper"),
+        (15, "Bank +"),
+        (16, "Bank −"),
+        (38, "Patch +"),
+        (39, "Patch −")
+    ]
+
+    /// Effect slots use codes 0...11, Scene 1...3 use 26 + scene (27...29).
+    /// Scene 4/5 (30/31) is left out: the Stomp has 3 scenes, and edits in
+    /// scene 4/5 stop its firmware.
+    var body: some View {
+        let current = midi.footswitchClick.indices.contains(fs) ? midi.footswitchClick[fs] : 0xFF
+        Text(current == 0xFF ? "FS \(fs + 1) · off" : "FS \(fs + 1) · pick what it does")
+        Divider()
+        Menu("Effect slot on/off") {
+            ForEach(0..<12, id: \.self) { slot in
+                let empty = !(midi.slotCodes.indices.contains(slot) && midi.slotCodes[slot] != nil)
+                let name = midi.slotNames.indices.contains(slot) ? (midi.slotNames[slot] ?? "") : ""
+                let label = Self.fsSlotTitle(slot)
+                let title = "\(label) · \(empty ? "Empty" : (name.isEmpty ? "Effect" : name))"
+                Button {
+                    choose(code: UInt8(slot), name: "\(title) on/off")
+                } label: {
+                    Text(current == UInt8(slot) ? "\(title) ✓" : title)
+                }
+            }
+        }
+        Divider()
+        ForEach(Self.functions, id: \.code) { item in
+            Button {
+                choose(code: item.code, name: item.title)
+            } label: {
+                Text(current == item.code ? "\(item.title) ✓" : item.title)
+            }
+        }
+        Menu("Scene") {
+            ForEach(1...3, id: \.self) { scene in
+                let code = UInt8(26 + scene)
+                Button {
+                    choose(code: code, name: "Scene \(scene)")
+                } label: {
+                    Text(current == code ? "Scene \(scene) ✓" : "Scene \(scene)")
+                }
+            }
+        }
+        Button {
+            choose(code: 12, name: "Ctrl 1")
+        } label: {
+            Text(current == 12 ? "Ctrl 1 (switch the slots marked for this switch) ✓" : "Ctrl 1 (switch the slots marked for this switch)")
+        }
+        Divider()
+        Button {
+            choose(code: 0xFF, name: "Off")
+        } label: {
+            Text(current == 0xFF ? "Off (no function) ✓" : "Off (no function)")
+        }
+        Divider()
+        Text("Goes to the edit buffer at once. Save patch stores it on the Stomp.")
+    }
+
+    /// Give the Stomp footswitch the function with Hotone code `code`.
+    private func choose(code: UInt8, name: String) {
+        _ = midi.setFootswitchClick(fs, to: code, name: name)
     }
 }

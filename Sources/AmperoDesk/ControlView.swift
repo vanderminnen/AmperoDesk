@@ -19,7 +19,6 @@ struct ControlView: View {
                     suggestedSetupsCard
                     matchCard
                     bankBar
-                    templateStrip
                     HStack(alignment: .top, spacing: 14) {
                         footswitchList
                         footswitchEditor
@@ -646,14 +645,13 @@ struct ControlView: View {
                             .font(.system(size: 8, weight: .bold))
                             .tracking(1.0)
                             .foregroundStyle(Palette.muted)
-                        TextField("Bank name", text: $control.bank.name)
+                        TextField("Bank name", text: Binding(
+                            get: { control.bank.name },
+                            set: { control.setBankName($0) }
+                        ))
                             .textFieldStyle(.plain)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Palette.text)
-                            .onChange(of: control.bank.name) { newValue in
-                                if newValue.count > 16 { control.bank.name = String(newValue.prefix(16)) }
-                                control.markDirty()
-                            }
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
@@ -678,71 +676,6 @@ struct ControlView: View {
                     .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.panelRaised))
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Palette.stroke, lineWidth: 1))
                 }
-            }
-        }
-    }
-
-    // MARK: - Templates
-
-    private var templateStrip: some View {
-        Panel(padding: 16) {
-            VStack(alignment: .leading, spacing: 11) {
-                HStack(spacing: 10) {
-                    SectionTitle(title: "Ampero II Stomp templates", subtitle: "Fill all 4 footswitches, then write the bank", icon: "wand.and.stars")
-                    Spacer()
-                    Text("Send via")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Palette.muted)
-                    Picker("", selection: $templateRoute) {
-                        ForEach(OutputRoute.allCases) { route in
-                            Text(route.rawValue).tag(route)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .frame(width: 250)
-                }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 9) {
-                        ForEach(ControlTemplate.all) { template in
-                            Button {
-                                control.applyTemplate(template, route: templateRoute)
-                                selectedFS = 0
-                            } label: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    HStack(spacing: 7) {
-                                        Image(systemName: template.icon)
-                                            .font(.system(size: 11, weight: .bold))
-                                            .foregroundStyle(Palette.accent)
-                                        Text(template.title)
-                                            .font(.system(size: 12, weight: .bold))
-                                            .foregroundStyle(Palette.text)
-                                            .lineLimit(1)
-                                    }
-                                    Text(template.subtitle)
-                                        .font(.system(size: 10))
-                                        .foregroundStyle(Palette.muted)
-                                        .multilineTextAlignment(.leading)
-                                        .lineLimit(2)
-                                        .frame(height: 26, alignment: .topLeading)
-                                    Text("Use template")
-                                        .font(.system(size: 9, weight: .semibold))
-                                        .foregroundStyle(Palette.accent)
-                                }
-                                .padding(11)
-                                .frame(width: 190, alignment: .leading)
-                                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.panelRaised))
-                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Palette.stroke, lineWidth: 1))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.vertical, 2)
-                }
-                Text("MIDI jack = cable from the Control to the Stomp. Bluetooth = through this Mac's MIDI Bridge. A template replaces the current bank contents, so write it only when you are happy with it.")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Palette.muted.opacity(0.85))
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

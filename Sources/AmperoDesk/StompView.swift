@@ -27,6 +27,7 @@ struct StompView: View {
     @State private var tempo = 120
     @State private var patchVolume = 100
     @State private var bypassEngaged = true
+    @State private var pushMessage: String?
     @State private var drumPlaying = false
     @State private var drumOpen = false
     @State private var drumVolume = 70
@@ -62,12 +63,19 @@ struct StompView: View {
                     }
                     fxChainCard
                     namCard
-                    globalsCard
                     LogPanel(midi: midi, height: 170)
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 24)
             }
+        }
+        .alert("Cannot push to the Ampero II Stomp", isPresented: Binding(
+            get: { pushMessage != nil },
+            set: { if !$0 { pushMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { pushMessage = nil }
+        } message: {
+            Text(pushMessage ?? "")
         }
         .sheet(item: $editingSlot) { selection in
             EffectEditorView(slot: selection.id)
@@ -115,6 +123,35 @@ struct StompView: View {
                     .foregroundStyle(Palette.muted)
             }
             Spacer()
+            // Global settings live in a sheet: one button here instead of a
+            // whole card in the column below.
+            HStack(spacing: 6) {
+                if midi.globals.reading { ProgressView().controlSize(.small) }
+                Button {
+                    showGlobalSettings = true
+                } label: { Label("Global settings", systemImage: "gearshape.2") }
+                    .buttonStyle(PillButtonStyle(color: Palette.accent, filled: false, compact: true))
+                    .help(midi.globals.status.isEmpty
+                          ? "Global settings for the whole Stomp: input and output modes, USB audio levels, footswitch and MIDI options, drum machine, display, and the Global EQ. These stay on the pedal; they are not part of a patch."
+                          : "\(midi.globals.status) Global settings for the whole Stomp: input and output modes, USB audio levels, footswitch and MIDI options, drum machine, display, and the Global EQ.")
+            }
+            // After a change in this workspace the edits wait in the Stomp edit
+            // buffer. Push stores them in the patch on the pedal.
+            VStack(alignment: .trailing, spacing: 3) {
+                Button {
+                    pushToStomp()
+                } label: { Label("Push to Ampero II Stomp", systemImage: "arrow.up.to.line") }
+                    .buttonStyle(PillButtonStyle(color: Palette.green, filled: midi.pendingEditCount > 0, compact: true))
+                    .disabled(!connected || midi.pendingEditCount == 0)
+                    .help(midi.pendingEditCount > 0
+                          ? "Store \(midi.pendingEditCount) unsaved change\(midi.pendingEditCount == 1 ? "" : "s") in \(patchTitle) on the Stomp. The Stomp asks you to confirm."
+                          : "No unsaved changes. Make a change in this workspace first.")
+                Text(midi.pendingEditCount > 0
+                     ? "\(midi.pendingEditCount) unsaved change\(midi.pendingEditCount == 1 ? "" : "s") · preview only"
+                     : "No unsaved changes")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(midi.pendingEditCount > 0 ? Palette.accent : Palette.muted)
+            }
             HStack(spacing: 7) {
                 StatusDot(color: connected ? Palette.green : Palette.muted.opacity(0.5))
                 Text(connected ? "MIDI ready" : "Not connected")
@@ -125,6 +162,24 @@ struct StompView: View {
         .padding(.horizontal, 24)
         .padding(.top, 22)
         .padding(.bottom, 16)
+    }
+
+    /// The open patch on the Stomp, e.g. "P00-1 \"Ampero Strikes!\"".
+    private var patchTitle: String {
+        let name = midi.currentPresetName.isEmpty ? "current patch" : "\"\(midi.currentPresetName)\""
+        if let number = midi.currentPresetNumber {
+            return String(format: "P%02d-%d", number / 3, number % 3 + 1) + " " + name
+        }
+        return name
+    }
+
+    /// Store the preview changes in the patch on the Stomp. The Stomp asks
+    /// "fuck, yeah" / "fuck, no" before it writes the patch.
+    private func pushToStomp() {
+        guard !midi.saveCurrentPatch() else { return }
+        pushMessage = midi.isOutputConnected
+            ? "The patch number is not read yet. Open the patch on the Stomp and try again."
+            : "No MIDI output is chosen. Choose the Ampero II Stomp in MIDI output first."
     }
 
     private var connectionBar: some View {
@@ -582,12 +637,6 @@ struct StompView: View {
         }
     }
 
-    // MARK: - Global settings
-
-    private var globalsCard: some View {
-        GlobalsCard(store: midi.globals) { showGlobalSettings = true }
-    }
-
     // MARK: - Looper
 
     private var looperCard: some View {
@@ -613,6 +662,8 @@ struct StompView: View {
                 looperGuide
             }
         }
+        .contentShape(Rectangle())
+        .onTapGesture { openOnStomp(StompCC.looperMenu, name: "Looper") }
     }
 
     /// The looper screen of the Stomp, laid out as in the manual: the progress
@@ -769,7 +820,7 @@ struct StompView: View {
     }
 
     private func openOnStompHint(_ name: String, cc: Int, also: (() -> Void)? = nil) -> some View {
-        clickHint("Click here to open the \(name) on the Stomp") {
+        clickHint("Click the card to open the \(name) on the Stomp") {
             also?()
             openOnStomp(cc, name: name)
         }
@@ -1046,6 +1097,8 @@ struct StompView: View {
                 }
             }
         }
+        .contentShape(Rectangle())
+        .onTapGesture { openOnStomp(StompCC.tuner, name: "tuner") }
     }
 
     // MARK: - Drum machine
@@ -1115,6 +1168,11 @@ struct StompView: View {
                 }
             }
         }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            drumOpen = true
+            openOnStomp(StompCC.drumMenu, name: "drum machine")
+        }
     }
 
     private func sendControl(_ controller: Int, label: String) {
@@ -1155,7 +1213,7 @@ struct StompView: View {
                 .padding(12)
                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.22)))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Palette.stroke, lineWidth: 1))
-                Text("Click a footswitch to step on it: it sends the same MIDI message to the Stomp as the real switch. The LED lights in the colour of its function or effect module, for example red for DRV/DLY, green for MOD/PRE AMP, yellow for CAB/RVB, white for scenes.")
+                Text("Click a footswitch to step on it: it sends the same MIDI message to the Stomp as the real switch. Right-click a footswitch to pick what it does in this patch (an effect slot, Tap tempo, Tuner, Looper, a scene and more); the pick is a preview until Save patch. The LED lights in the colour of its function or effect module, for example red for DRV/DLY, green for MOD/PRE AMP, yellow for CAB/RVB, white for scenes.")
                     .font(.system(size: 10))
                     .foregroundStyle(Palette.muted.opacity(0.85))
                     .fixedSize(horizontal: false, vertical: true)
@@ -1214,7 +1272,8 @@ struct StompView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("FS \(fs + 1): \(info.title) · \(info.detail). Click to step on it.")
+        .contextMenu { StompFSMenu(midi: midi, fs: fs) }
+        .help("FS \(fs + 1): \(info.title) · \(info.detail). Click to step on it. Right-click to pick what this switch does in this patch.")
     }
 
     /// The Stomp footswitch (0...2) that the last MIDI message from outside the
@@ -1239,7 +1298,7 @@ struct StompView: View {
             case .patchDown: hit = cc == StompCC.patchDown
             case .bankUp: hit = cc == StompCC.bankUp
             case .bankDown: hit = cc == StompCC.bankDown
-            case .none: hit = false
+            case .patchInBank, .none: hit = false
             }
             if hit { return fs }
         }
@@ -1316,6 +1375,11 @@ struct StompView: View {
         .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(Palette.stroke, lineWidth: 1))
     }
 
+    /// The saved banks the bank picker lists, plus the bank that is open.
+    private var controlBankChoices: [Int] {
+        Array(Set(control.savedBankIndices + [control.selectedBankIndex])).sorted()
+    }
+
     private var controlToStompCard: some View {
         let event = lastControlEvent
         let target = controlTarget(for: event)
@@ -1326,6 +1390,44 @@ struct StompView: View {
                                  subtitle: "Footswitch plan for this patch",
                                  icon: "point.3.connected.trianglepath.dotted")
                     Spacer(minLength: 0)
+                    // Pick the Control bank to program. The picture below, the
+                    // right-click picks and Push to Ampero Control use this bank.
+                    let bankName = control.bank.name.isEmpty ? "No name" : control.bank.name
+                    Menu {
+                        ForEach(controlBankChoices, id: \.self) { index in
+                            let saved = control.savedBank(index)?.name ?? ""
+                            let title = index == control.selectedBankIndex ? control.bank.name : saved
+                            let shown = title.isEmpty ? "No name" : title
+                            let suffix = index == control.selectedBankIndex ? " ✓" : ""
+                            Button("Bank \(index + 1) · \(shown)\(suffix)") {
+                                control.selectBank(index)
+                            }
+                        }
+                        Divider()
+                        Menu("Other bank (1–100)") {
+                            ForEach(0..<100, id: \.self) { index in
+                                Button("Bank \(index + 1)") { control.selectBank(index) }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text("BANK \(control.selectedBankIndex + 1) · \(bankName)")
+                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(Palette.text)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(Palette.muted)
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.panelRaised))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Palette.stroke, lineWidth: 1))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .help("Pick the Ampero Control bank to program. The picture below shows this bank, and the right-click picks and Push to Ampero Control write to it. The Ampero Control page shows the same bank.")
                     Button {
                         showControlCard = false
                     } label: { Label("Hide", systemImage: "eye.slash") }
@@ -1349,7 +1451,7 @@ struct StompView: View {
                         .minimumScaleFactor(0.75)
                 }
                 controlSyncRow
-                Text("Right-click an effect in the FX chain or a looper key (REC, PLAY, DUB, STOP) to give it to footswitch 1–4. The switch then sends the Stomp's CC for that effect or key. Push the bank to the Ampero Control to store it on the pedal.")
+                Text("Right-click an effect in the FX chain or a looper key (REC, PLAY, DUB, STOP) to give it to footswitch 1–4. The switch then sends the Stomp's CC for that effect or key. Right-click a footswitch tile above to give it any message the Control can send: an effect slot, a looper key, the drum machine, a patch, a Stomp function or a free MIDI message. Push the bank to the Ampero Control to store it on the pedal.")
                     .font(.system(size: 10))
                     .foregroundStyle(Palette.muted.opacity(0.85))
                     .fixedSize(horizontal: false, vertical: true)
@@ -1373,10 +1475,27 @@ struct StompView: View {
                     .tracking(1.6)
                     .foregroundStyle(Palette.text.opacity(0.8))
                 Spacer(minLength: 8)
-                Text("\(control.bank.name.isEmpty ? "Bank" : control.bank.name) · 4 footswitches")
+                // Name of the bank being programmed on the bank picker above.
+                // setBankName saves the name to the bank at once (app and disk).
+                TextField("Bank name", text: Binding(
+                    get: { control.bank.name },
+                    set: { control.setBankName($0) }
+                ))
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Palette.text)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 130)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.05)))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Palette.stroke, lineWidth: 1))
+                    .help("Name of bank \(control.selectedBankIndex + 1) on the Ampero Control. Push to Ampero Control stores the name and the switches on the pedal.")
+                Text("· 4 footswitches")
                     .font(.system(size: 10))
                     .foregroundStyle(Palette.muted)
                     .lineLimit(1)
+                    .fixedSize()
             }
             HStack(spacing: 8) {
                 controlSwitch(0, target: target)
@@ -1451,7 +1570,8 @@ struct StompView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(info.help + " Click to step on it.")
+        .contextMenu { ControlFSMenu(control: control, midi: midi, fs: index, bankIndex: control.bank.index) }
+        .help(info.help + " Click to step on it. Right-click to pick any message for this switch.")
     }
 
     /// The Stomp footswitch (0...2) that already turns slot `slot` on and off
@@ -1659,39 +1779,6 @@ struct StompView: View {
         let info = describeMessage(event.message)
         let short = info.detail.components(separatedBy: " · channel ").first ?? info.detail
         return info.line + (short.isEmpty ? "" : " · " + short)
-    }
-}
-
-/// The Global settings card on the Ampero II Stomp page. It watches only the
-/// global settings store, so a read step or a value change does not redraw the
-/// whole Stomp page behind the settings sheet.
-private struct GlobalsCard: View {
-    @ObservedObject var store: GlobalSettingsStore
-    let open: () -> Void
-
-    var body: some View {
-        Panel {
-            VStack(alignment: .leading, spacing: 10) {
-                SectionTitle(title: "Global settings", subtitle: "For the whole Stomp · not per patch", icon: "gearshape.2")
-                Text("Input and output modes, USB audio levels, footswitch and MIDI options, drum machine, display, and the Global EQ. These settings stay on the pedal; they are not part of a patch.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 8) {
-                    Button(action: open) { Label("Open global settings…", systemImage: "gearshape.2") }
-                        .buttonStyle(PillButtonStyle(color: Palette.accent, filled: true, compact: true))
-                        .help("Open the page with all global settings of the Stomp.")
-                    if store.reading { ProgressView().controlSize(.small) }
-                    Spacer(minLength: 0)
-                    if !store.status.isEmpty {
-                        Text(store.status)
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(store.statusOK ? Palette.green : Palette.muted)
-                            .lineLimit(1)
-                    }
-                }
-            }
-        }
     }
 }
 

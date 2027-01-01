@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct AmperoDeskApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var control = AmperoControlBLE()
     @StateObject private var stomp = StompMIDI()
     @StateObject private var bridge = BLEMidiBridge()

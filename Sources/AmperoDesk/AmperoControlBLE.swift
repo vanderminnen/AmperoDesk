@@ -65,6 +65,18 @@ final class AmperoControlBLE: NSObject, ObservableObject, CBCentralManagerDelega
     private var uploadBlockSize = 200
     private var uploadPending = false
 
+    // MARK: - Restore banks from a backup
+
+    /// True while the app writes banks from a backup folder to the Ampero Control.
+    @Published private(set) var isRestoringBanks = false
+    @Published private(set) var bankRestoreDone = 0
+    @Published private(set) var bankRestoreTotal = 0
+    @Published private(set) var bankRestoreMessage = ""
+    private var bankRestoreQueue: [ControlBank] = []
+    /// True while the upload that runs now belongs to a bank restore.
+    private var uploadRestore = false
+    private var uploadRestoreIndex = 0
+
     override init() {
         super.init()
         loadStore()
@@ -662,7 +674,7 @@ final class AmperoControlBLE: NSObject, ObservableObject, CBCentralManagerDelega
     }
 
     func writeSelectedBank() {
-        guard isConnected, let cmd = cmdCharacteristic else {
+        guard isConnected, cmdCharacteristic != nil else {
             fail("Connect to the pedal first.")
             return
         }
@@ -672,11 +684,71 @@ final class AmperoControlBLE: NSObject, ObservableObject, CBCentralManagerDelega
             confirmWriteSelectedBank()
             return
         }
+        uploadRestore = false
+        beginUpload(bank, index: selectedBankIndex)
+    }
+
+    /// Write banks from a backup folder back to the same bank numbers on the
+    /// Ampero Control, one bank after the other. The caller must ask
+    /// "fuck, yeah" / "fuck, no" first.
+    @discardableResult
+    func startBankRestore(_ banks: [ControlBank]) -> Bool {
+        guard isConnected, cmdCharacteristic != nil else {
+            bankRestoreMessage = "Connect the Ampero Control first. No bank was written."
+            return false
+        }
+        guard !isBusy, !isRestoringBanks else { return false }
+        guard pendingWrite == nil else {
+            bankRestoreMessage = "Answer the open question about writing first, then start the restore."
+            return false
+        }
+        let queue = banks.filter { (0..<100).contains($0.index) }.sorted { $0.index < $1.index }
+        guard !queue.isEmpty else {
+            bankRestoreMessage = "The backup holds no Ampero Control banks."
+            return false
+        }
+        bankRestoreQueue = queue
+        bankRestoreDone = 0
+        bankRestoreTotal = queue.count
+        isRestoringBanks = true
+        uploadRestore = true
+        uploadRestoreIndex = 0
+        bankRestoreMessage = "Writing bank 1 of \(queue.count): bank \(queue[0].index + 1)…"
+        addLog("INFO", "Restore Ampero Control banks: \(queue.count) bank\(queue.count == 1 ? "" : "s") from the backup")
+        beginUpload(queue[0], index: queue[0].index)
+        return true
+    }
+
+    /// Stop a running bank restore. Banks written before stay on the pedal.
+    func stopBankRestore() {
+        guard isRestoringBanks else { return }
+        stopBankRestore(message: "Restore stopped. \(bankRestoreDone) of \(bankRestoreTotal) banks were written before you stopped it.")
+    }
+
+    private func stopBankRestore(message: String) {
+        uploadPending = false
+        isBusy = false
+        isRestoringBanks = false
+        uploadRestore = false
+        bankRestoreQueue = []
+        bankRestoreMessage = message
+        notice = message
+        noticeIsError = true
+        addLog("INFO", message)
+    }
+
+    /// Send `bank` to slot `index` on the Ampero Control. The user has said
+    /// "fuck, yeah" already.
+    private func beginUpload(_ bank: ControlBank, index: Int) {
+        guard isConnected, let cmd = cmdCharacteristic else {
+            fail("Connect to the pedal first.")
+            return
+        }
+        guard !isBusy else { return }
         isBusy = true
-        notice = "Sending bank \(selectedBankIndex + 1)…"
+        notice = "Sending bank \(index + 1)…"
         noticeIsError = false
 
-        let index = selectedBankIndex
         let blob = Self.serializeBank(bank)
         uploadQueue = blob
         uploadBlockSize = 200
@@ -702,7 +774,12 @@ final class AmperoControlBLE: NSObject, ObservableObject, CBCentralManagerDelega
             guard let self, self.uploadPending else { return }
             self.uploadPending = false
             self.isBusy = false
-            self.fail("The pedal did not finish the upload handshake. Write is experimental and may need a firmware capture from your unit.")
+            if self.uploadRestore {
+                let number = self.uploadRestoreIndex < self.bankRestoreQueue.count ? self.bankRestoreQueue[self.uploadRestoreIndex].index + 1 : 0
+                self.stopBankRestore(message: "The Ampero Control did not answer while writing bank \(number). The restore stopped; the banks written before stay on the pedal.")
+            } else {
+                self.fail("The pedal did not finish the upload handshake. Write is experimental and may need a firmware capture from your unit.")
+            }
         }
     }
 
@@ -726,6 +803,9 @@ final class AmperoControlBLE: NSObject, ObservableObject, CBCentralManagerDelega
         notifyCount = 0
         configTimer?.invalidate()
         configTimer = nil
+        if isRestoringBanks {
+            stopBankRestore(message: "The restore stopped: the connection to the Ampero Control was lost. \(bankRestoreDone) of \(bankRestoreTotal) banks were written before it stopped.")
+        }
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
@@ -954,6 +1034,43 @@ final class AmperoControlBLE: NSObject, ObservableObject, CBCentralManagerDelega
 
     // MARK: - Upload (experimental)
 
+    /// Bank `position` of the restore is on the pedal now. Keep the app's copy
+    /// in step and go on with the next bank.
+    private func finishRestoreBank(_ position: Int) {
+        guard position < bankRestoreQueue.count else {
+            stopBankRestore(message: "Restore stopped.")
+            return
+        }
+        let written = bankRestoreQueue[position]
+        cache[written.index] = written
+        if written.index == selectedBankIndex {
+            bank = written
+            originalBank = written
+            isDirty = false
+        }
+        saveStore()
+        bankRestoreDone = position + 1
+        addLog("BLE", "Restore: bank \(written.index + 1) · \(written.name) sent to the Ampero Control (experimental write).")
+        let next = position + 1
+        guard next < bankRestoreQueue.count, isRestoringBanks else {
+            isRestoringBanks = false
+            uploadRestore = false
+            bankRestoreQueue = []
+            let text = "All \(bankRestoreTotal) bank\(bankRestoreTotal == 1 ? "" : "s") written to the Ampero Control."
+            bankRestoreMessage = text
+            notice = text + " Write is experimental; press Read from pedal to check."
+            noticeIsError = false
+            addLog("BLE", text)
+            return
+        }
+        uploadRestoreIndex = next
+        bankRestoreMessage = "Writing bank \(next + 1) of \(bankRestoreTotal): bank \(bankRestoreQueue[next].index + 1)…"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            guard let self, self.isRestoringBanks, next < self.bankRestoreQueue.count else { return }
+            self.beginUpload(self.bankRestoreQueue[next], index: self.bankRestoreQueue[next].index)
+        }
+    }
+
     private func sendNextUploadBlock() {
         guard uploadPending, let cmd = cmdCharacteristic else { return }
         let total = uploadQueue.count
@@ -961,13 +1078,17 @@ final class AmperoControlBLE: NSObject, ObservableObject, CBCentralManagerDelega
         guard start < total else {
             uploadPending = false
             isBusy = false
-            isDirty = false
-            originalBank = bank
-            cache[bank.index] = bank
-            saveStore()
-            notice = "Upload sequence finished. Write is experimental; press Read from pedal to verify."
-            noticeIsError = false
-            addLog("BLE", "Upload sequence finished.")
+            if uploadRestore {
+                finishRestoreBank(uploadRestoreIndex)
+            } else {
+                isDirty = false
+                originalBank = bank
+                cache[bank.index] = bank
+                saveStore()
+                notice = "Upload sequence finished. Write is experimental; press Read from pedal to verify."
+                noticeIsError = false
+                addLog("BLE", "Upload sequence finished.")
+            }
             return
         }
         let end = min(start + uploadBlockSize, total)
@@ -1143,6 +1264,9 @@ final class AmperoControlBLE: NSObject, ObservableObject, CBCentralManagerDelega
         noticeIsError = true
         isBusy = false
         addLog("ERR", message)
+        if isRestoringBanks {
+            stopBankRestore(message: "The restore stopped: \(message) Banks written before stay on the pedal.")
+        }
     }
 
     func addLog(_ direction: String, _ text: String) {

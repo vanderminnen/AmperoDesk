@@ -5,6 +5,7 @@ import AppKit
 struct AdvancedView: View {
     var openLab: () -> Void = {}
     @EnvironmentObject var midi: StompMIDI
+    @EnvironmentObject var control: AmperoControlBLE
     @EnvironmentObject var toneSession: Tone3000Session
     @State private var keyDraft: String = ""
     @State private var lastFolder: URL?
@@ -12,6 +13,9 @@ struct AdvancedView: View {
     @State private var lastSaved: Int = 0
     @State private var lastTotal: Int = 300
     @State private var lastBanks: Int?
+    @State private var showRestore = false
+    @StateObject private var updates = UpdateChecker()
+    @State private var tokenDraft: String = ""
 
     var body: some View {
         ScrollView {
@@ -21,12 +25,19 @@ struct AdvancedView: View {
                 if let lastFolder, !midi.isBackingUp {
                     resultCard(lastFolder)
                 }
+                restoreCard
+                updatesCard
                 aboutCard
                 tone3000Card
                 labCard
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 24)
+        }
+        .sheet(isPresented: $showRestore) {
+            RestoreSheet()
+                .environmentObject(midi)
+                .environmentObject(control)
         }
         .onAppear {
             midi.onBackupFinished = { folder, saved, missing, stopped in
@@ -141,15 +152,134 @@ struct AdvancedView: View {
         }
     }
 
-    private var aboutCard: some View {
+    private var restoreCard: some View {
         Panel {
-            VStack(alignment: .leading, spacing: 8) {
-                SectionTitle(title: "What a backup does not do", subtitle: "Read this before you count on it", icon: "info.circle")
-                Text("A backup only copies data out of the pedals. The app cannot put the Stomp patches or the Control banks back yet. Keep the folder safe: use Show in Finder and copy it to a USB drive or another computer.")
+            VStack(alignment: .leading, spacing: 10) {
+                SectionTitle(title: "Restore from a backup folder",
+                             subtitle: "Put Stomp patches and Ampero Control banks back on the pedals",
+                             icon: "arrow.counterclockwise.circle.fill")
+                Text("Pick a backup folder that Ampero Desk made. The app shows what is inside: the Stomp patches under patches/ and the Ampero Control banks in ampero-control-banks.json. On restore, each patch and bank goes back to the same number on the pedal. Ampero Desk asks with fuck, yeah / fuck, no before anything is written.")
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("The Stomp sends a patch only when it loads it, so the backup switches through every patch. If the Stomp is mid-edit, save or cancel first.")
+                HStack(spacing: 10) {
+                    Button {
+                        showRestore = true
+                    } label: { Label("Restore from backup…", systemImage: "arrow.counterclockwise.circle.fill") }
+                        .buttonStyle(PillButtonStyle(color: Palette.teal, filled: true, compact: true))
+                        .help("Choose a backup folder and put its Stomp patches and Ampero Control banks back on the pedals. You confirm each restore with fuck, yeah / fuck, no.")
+                    Text("Keep the pedals on and the cables in until the restore ends.")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Palette.muted)
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+    }
+
+    private var updatesCard: some View {
+        Panel {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionTitle(title: "App updates",
+                             subtitle: "Check GitHub for a newer version of Ampero Desk",
+                             icon: "arrow.triangle.2.circlepath")
+                Text("This is Ampero Desk \(updates.currentVersion). The app asks GitHub for the latest release and compares the version numbers. It only reads: nothing on the pedals changes.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Button {
+                        updates.check()
+                    } label: { Label("Check for updates", systemImage: "arrow.triangle.2.circlepath") }
+                        .buttonStyle(PillButtonStyle(color: Palette.accent, filled: true, compact: true))
+                        .disabled(isChecking)
+                        .help("Ask GitHub for the latest release of Ampero Desk and compare it with this version.")
+                    if isChecking {
+                        ProgressView().controlSize(.small)
+                    }
+                    Spacer(minLength: 0)
+                }
+                switch updates.state {
+                case .idle:
+                    EmptyView()
+                case .checking:
+                    Text("Asking GitHub…")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Palette.text)
+                case .upToDate(let message):
+                    Text(message)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Palette.green)
+                case .failed(let message):
+                    Text(message)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Palette.accent)
+                        .fixedSize(horizontal: false, vertical: true)
+                case .available(let release):
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Ampero Desk \(release.version) is out. You have \(updates.currentVersion).")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Palette.green)
+                        if !release.notes.isEmpty {
+                            Text(release.notes)
+                                .font(.system(size: 10))
+                                .foregroundStyle(Palette.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                        }
+                        if let target = release.downloadURL ?? release.pageURL {
+                            Button {
+                                NSWorkspace.shared.open(target)
+                            } label: { Label("Open the download page", systemImage: "safari") }
+                                .buttonStyle(PillButtonStyle(color: Palette.teal, filled: true, compact: true))
+                                .help("Open the release page in your browser. Download the new version, open the disk image and drag Ampero Desk onto Applications.")
+                        }
+                        Text("Open the disk image, drag Ampero Desk onto Applications and say Replace. Your patches, banks and settings stay.")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Divider().overlay(Palette.stroke).padding(.vertical, 2)
+                Text("The GitHub repository is private. Checking works only when the release is visible to this Mac without a token, or with a token below. The token stays on this Mac.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    TextField("GitHub token (optional, for a private repository)", text: $tokenDraft)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(Palette.text)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Palette.background))
+                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(Palette.stroke, lineWidth: 1))
+                        .frame(maxWidth: 360)
+                    Button("Save token") {
+                        updates.token = tokenDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    }
+                    .buttonStyle(PillButtonStyle(color: Palette.muted, filled: false, compact: true))
+                    .disabled(tokenDraft.trimmingCharacters(in: .whitespacesAndNewlines) == updates.token)
+                }
+                .onAppear { tokenDraft = updates.token }
+            }
+        }
+    }
+
+    private var isChecking: Bool {
+        if case .checking = updates.state { return true }
+        return false
+    }
+
+    private var aboutCard: some View {
+        Panel {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionTitle(title: "What a backup and restore do not do", subtitle: "Read this before you count on it", icon: "info.circle")
+                Text("Restore puts the Stomp patches and the Ampero Control banks back on the pedals. It does not put back the app settings, the tones in My Library, the NAM slots on the Stomp or the Global settings. Keep the folder safe: use Show in Finder and copy it to a USB drive or another computer.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("The Stomp sends a patch only when it loads it, so the backup switches through every patch. If the Stomp is mid-edit, save or cancel first. The Ampero Control bank write is experimental: check the pedal after a restore.")
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)

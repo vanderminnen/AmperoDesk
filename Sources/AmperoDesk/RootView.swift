@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct RootView: View {
     @EnvironmentObject var control: AmperoControlBLE
@@ -78,6 +79,9 @@ struct RootView: View {
                 Text("\(pending.summary)\n\nThis stores the patch on the pedal and replaces the old one. fuck, yeah = save it now · fuck, no = do not save")
             }
         .onAppear {
+            // The app delegate asks the Stomp whether unsaved preview edits are open
+            // before the app quits.
+            (NSApp.delegate as? AppDelegate)?.midi = midi
             // Forward Bluetooth MIDI from the Ampero Control to the Stomp, also
             // when the MIDI Bridge page was not opened yet.
             bridge.onMidiMessage = { [weak midi] message in

@@ -9,6 +9,53 @@ struct MidiEndpoint: Identifiable, Hashable {
     let isOffline: Bool
 }
 
+/// A slot's pedal and its values in the current scene, to put back with Undo.
+struct StompSlotSnapshot: Codable, Equatable {
+    let code: UInt32?       // nil = the slot is empty
+    let category: UInt8?
+    let on: Bool
+    let values: [Double]    // the 25 values of the current scene
+}
+
+/// One undo or redo step in a form that can be written to disk and used again
+/// after the app starts.
+enum StompEditKind: Codable, Equatable {
+    case slotState(index: Int, old: Bool, new: Bool)
+    case parameter(index: Int, old: Double, new: Double)
+    case slot(slot: Int, old: StompSlotSnapshot, new: StompSlotSnapshot)
+    case footswitch(fs: Int, old: UInt8, new: UInt8)
+
+    /// The same step with the "new" side of `other` (a newer edit with the same
+    /// key, for example a slider that is still moving). nil when the kinds differ.
+    func merged(newFrom other: StompEditKind) -> StompEditKind? {
+        switch (self, other) {
+        case let (.slotState(i, o, _), .slotState(i2, _, n)) where i == i2: return .slotState(index: i, old: o, new: n)
+        case let (.parameter(i, o, _), .parameter(i2, _, n)) where i == i2: return .parameter(index: i, old: o, new: n)
+        case let (.slot(s, o, _), .slot(s2, _, n)) where s == s2: return .slot(slot: s, old: o, new: n)
+        case let (.footswitch(f, o, _), .footswitch(f2, _, n)) where f == f2: return .footswitch(fs: f, old: o, new: n)
+        default: return nil
+        }
+    }
+}
+
+/// One saved undo/redo step. The patch it belongs to is kept in SavedStompHistory.
+struct SavedStompStep: Codable, Equatable {
+    let key: String
+    let title: String
+    let edit: StompEditKind
+    let time: Date
+}
+
+/// The undo and redo list of the Stomp preview edits, as saved on disk
+/// (stomp-undo.json). It is put back when the same patch is read again.
+struct SavedStompHistory: Codable {
+    let patchNumber: Int
+    let patchName: String
+    let scene: Int
+    let undo: [SavedStompStep]
+    let redo: [SavedStompStep]
+}
+
 /// Sends and receives MIDI on macOS through CoreMIDI (USB MIDI, DIN interfaces and
 /// any other MIDI endpoint that macOS knows about).
 final class StompMIDI: ObservableObject {
@@ -49,6 +96,8 @@ final class StompMIDI: ObservableObject {
         let undo: () -> Void
         var redo: () -> Void
         var time = Date()
+        /// The same step as plain data, so it can be saved and used after a restart.
+        var saved: StompEditKind
     }
     /// Edits since the patch was loaded or saved, oldest first. They undo one at a time.
     @Published private(set) var undoSteps: [EditStep] = []
@@ -84,10 +133,32 @@ final class StompMIDI: ObservableObject {
     private var backupMissing: [Int] = []
     /// Called on the main thread when a backup ends (also when it is stopped).
     var onBackupFinished: ((URL, Int, [Int], Bool) -> Void)?
+
+    // MARK: - Restore patches from a backup
+
+    /// True while the app writes patches from a backup folder to the Stomp.
+    @Published private(set) var isRestoring = false
+    /// Patches written so far, the total count, and what is happening now.
+    @Published private(set) var restoreDone = 0
+    @Published private(set) var restoreTotal = 0
+    @Published private(set) var restoreMessage = ""
+    /// Patches the Stomp did not take (0-based numbers).
+    @Published private(set) var restoreFailed: [Int] = []
+    private var restoreQueue: [(index: Int, raw: [UInt8])] = []
+    private var restorePosition = 0
+    private var restoreAttempts = 0
+    private var restoreFrames: [[UInt8]] = []
+    private var restoreFrameIndex = 0
+    private var restoreTimer: DispatchWorkItem?
+    private var restoreOriginal: Int?
     private var sysexBuffer: [UInt8] = []
     private var receivingSysex = false
     private var rxMessage: [UInt8] = []
     private var receivedBankMSB = 0
+    /// Patch number of the patch dump the app waits for (the last patch change it sent).
+    private var requestedPatch: Int?
+    /// Undo list from the last session, waiting for its patch to be read again.
+    private var pendingHistory: SavedStompHistory?
     private var wantsPresetAfterInfo = false
     private var loadAttempts = 0
     private var loadRetry: DispatchWorkItem?
@@ -107,6 +178,7 @@ final class StompMIDI: ObservableObject {
     private var isStarted = false
 
     init() {
+        loadSavedHistory()
         start()
         refresh()
     }
@@ -269,9 +341,7 @@ final class StompMIDI: ObservableObject {
         let new = !old
         let title = "Slot \(slotLabel(index)) \(new ? "on" : "off")"
         applySlotState(index, new, label: title)
-        record("state\(index)", title,
-               undo: { [weak self] in self?.applySlotState(index, old, label: "Undo: \(title)") },
-               redo: { [weak self] in self?.applySlotState(index, new, label: "Redo: \(title)") })
+        record("state\(index)", title, .slotState(index: index, old: old, new: new))
     }
 
     private func applySlotState(_ index: Int, _ on: Bool, label: String) {
@@ -291,9 +361,7 @@ final class StompMIDI: ObservableObject {
         guard effectValues.indices.contains(index), effectValues[index] != value else { return }
         let old = effectValues[index]
         applyParameter(index, value: value, label: label)
-        record("param\(index)", label,
-               undo: { [weak self] in self?.applyParameter(index, value: old, label: "Undo: \(label)") },
-               redo: { [weak self] in self?.applyParameter(index, value: value, label: "Redo: \(label)") })
+        record("param\(index)", label, .parameter(index: index, old: old, new: value))
     }
 
     /// Put one value into the app's copy of the patch and send it to the Stomp.
@@ -336,14 +404,44 @@ final class StompMIDI: ObservableObject {
 
     /// Add an edit to the undo history. Fast changes with the same key (a slider
     /// drag, a run of taps) become one step. A new edit drops the redo history.
-    private func record(_ key: String, _ title: String, undo: @escaping () -> Void, redo: @escaping () -> Void) {
+    /// The list is written to disk, so it is still there after a restart.
+    private func record(_ key: String, _ title: String, _ edit: StompEditKind) {
         redoSteps = []
-        if var last = undoSteps.last, last.key == key, Date().timeIntervalSince(last.time) < 1.5 {
-            last.redo = redo
-            last.time = Date()
+        let now = Date()
+        if var last = undoSteps.last, last.key == key, now.timeIntervalSince(last.time) < 1.5,
+           let merged = last.saved.merged(newFrom: edit) {
+            last.redo = { [weak self] in self?.apply(merged, undo: false, title: title) }
+            last.saved = merged
+            last.time = now
             undoSteps[undoSteps.count - 1] = last
         } else {
-            undoSteps.append(EditStep(key: key, title: title, undo: undo, redo: redo))
+            undoSteps.append(makeStep(key: key, title: title, edit: edit, time: now))
+        }
+        saveHistory()
+    }
+
+    /// A live undo step: the closures send the old (Undo) or new (Redo) side of
+    /// the edit to the Stomp. The same step is kept as data in `saved`.
+    private func makeStep(key: String, title: String, edit: StompEditKind, time: Date) -> EditStep {
+        EditStep(key: key, title: title,
+                 undo: { [weak self] in self?.apply(edit, undo: true, title: title) },
+                 redo: { [weak self] in self?.apply(edit, undo: false, title: title) },
+                 time: time, saved: edit)
+    }
+
+    /// Send the old (undo = true) or new (undo = false) side of one edit to the
+    /// Stomp. Preview only: nothing is stored in the patch on the pedal.
+    private func apply(_ edit: StompEditKind, undo: Bool, title: String) {
+        let label = "\(undo ? "Undo" : "Redo"): \(title)"
+        switch edit {
+        case .slotState(let index, let old, let new):
+            applySlotState(index, undo ? old : new, label: label)
+        case .parameter(let index, let old, let new):
+            applyParameter(index, value: undo ? old : new, label: label)
+        case .slot(let slot, let old, let new):
+            restoreSlot(slot, undo ? old : new, label: label)
+        case .footswitch(let fs, let old, let new):
+            _ = applyFootswitchClick(fs, undo ? old : new, label: label)
         }
     }
 
@@ -351,6 +449,7 @@ final class StompMIDI: ObservableObject {
     func undoEdit() {
         guard let step = undoSteps.popLast() else { return }
         redoSteps.append(step)
+        saveHistory()
         step.undo()
     }
 
@@ -359,6 +458,7 @@ final class StompMIDI: ObservableObject {
         guard var step = redoSteps.popLast() else { return }
         step.time = .distantPast   // a redo step never joins the next edit
         undoSteps.append(step)
+        saveHistory()
         step.redo()
     }
 
@@ -366,12 +466,90 @@ final class StompMIDI: ObservableObject {
     func discardPendingEdits() {
         while let step = undoSteps.popLast() { step.undo() }
         redoSteps = []
+        saveHistory()
     }
 
-    /// Drop the history after the patch was saved or loaded again.
+    /// Drop the history after the patch was saved or another patch was loaded.
     private func clearEditHistory() {
         undoSteps = []
         redoSteps = []
+        pendingHistory = nil
+        deleteHistoryFile()
+    }
+
+    // MARK: - Saved undo list (stomp-undo.json)
+
+    private static var historyURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        return base.appendingPathComponent("AmperoDesk", isDirectory: true)
+            .appendingPathComponent("stomp-undo.json")
+    }
+
+    /// Write the undo and redo list of the open patch to disk. An empty list
+    /// removes the file.
+    private func saveHistory() {
+        guard !(undoSteps.isEmpty && redoSteps.isEmpty) else {
+            deleteHistoryFile()
+            return
+        }
+        guard let number = currentPresetNumber else { return }
+        let saved = SavedStompHistory(patchNumber: number, patchName: currentPresetName, scene: currentScene,
+                                      undo: undoSteps.map { SavedStompStep(key: $0.key, title: $0.title, edit: $0.saved, time: $0.time) },
+                                      redo: redoSteps.map { SavedStompStep(key: $0.key, title: $0.title, edit: $0.saved, time: $0.time) })
+        do {
+            let url = Self.historyURL
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(saved).write(to: url, options: .atomic)
+        } catch {
+            addLog("INFO", "The undo list was not saved to disk: \(error.localizedDescription)")
+        }
+    }
+
+    /// Read the undo list of the last session. It is put back when its patch is
+    /// read from the Stomp again (`handlePresetArrived`).
+    private func loadSavedHistory() {
+        guard let data = try? Data(contentsOf: Self.historyURL),
+              let saved = try? JSONDecoder().decode(SavedStompHistory.self, from: data) else { return }
+        guard (0..<300).contains(saved.patchNumber), !(saved.undo.isEmpty && saved.redo.isEmpty) else {
+            deleteHistoryFile()
+            return
+        }
+        pendingHistory = saved
+    }
+
+    private func deleteHistoryFile() {
+        try? FileManager.default.removeItem(at: Self.historyURL)
+    }
+
+    /// A patch dump arrived from the Stomp. Put the saved undo list back when the
+    /// dump is the patch it belongs to (same number and same name); otherwise
+    /// drop the old list.
+    private func handlePresetArrived(_ preset: StompPresetInfo, patch arrivedPatch: Int?) {
+        if let pending = pendingHistory {
+            if arrivedPatch == pending.patchNumber, preset.name == pending.patchName {
+                pendingHistory = nil
+                undoSteps = pending.undo.map { makeStep(key: $0.key, title: $0.title, edit: $0.edit, time: $0.time) }
+                redoSteps = pending.redo.map { makeStep(key: $0.key, title: $0.title, edit: $0.edit, time: $0.time) }
+                if !undoSteps.isEmpty || !redoSteps.isEmpty {
+                    addLog("INFO", "Undo list restored from the last session: \(undoSteps.count) change\(undoSteps.count == 1 ? "" : "s") to undo, \(redoSteps.count) to redo.")
+                }
+                saveHistory()
+                return
+            }
+            if arrivedPatch == pending.patchNumber {
+                // Same patch number, but the pedal holds another patch: the saved list is stale.
+                pendingHistory = nil
+                deleteHistoryFile()
+                undoSteps = []
+                redoSteps = []
+                return
+            }
+            // Another patch arrived (for example the neighbour patch while the
+            // app steps back to the current patch). Keep the saved list and wait.
+            return
+        }
+        clearEditHistory()
     }
 
     // MARK: - FX chain slots
@@ -394,9 +572,7 @@ final class StompMIDI: ObservableObject {
         guard applySlotAlgorithm(slot: slot, category: category, code: effect.code, on: on, name: effect.name,
                                  label: "\(title) (preview)") else { return false }
         let new = snapshotSlot(slot)
-        record(UUID().uuidString, title,
-               undo: { [weak self] in self?.restoreSlot(slot, old, label: "Undo: \(title)") },
-               redo: { [weak self] in self?.restoreSlot(slot, new, label: "Redo: \(title)") })
+        record(UUID().uuidString, title, .slot(slot: slot, old: old, new: new))
         return true
     }
 
@@ -411,9 +587,7 @@ final class StompMIDI: ObservableObject {
         guard applySlotAlgorithm(slot: slot, category: 0xFF, code: 0xFFFFFFFF, on: false, name: nil,
                                  label: "\(title) (preview)") else { return false }
         let empty = snapshotSlot(slot)
-        record(UUID().uuidString, title,
-               undo: { [weak self] in self?.restoreSlot(slot, old, label: "Undo: \(title)") },
-               redo: { [weak self] in self?.restoreSlot(slot, empty, label: "Redo: \(title)") })
+        record(UUID().uuidString, title, .slot(slot: slot, old: old, new: empty))
         return true
     }
 
@@ -430,9 +604,7 @@ final class StompMIDI: ObservableObject {
         guard old != code else { return false }
         let title = "FS \(fs + 1): \(name)"
         guard applyFootswitchClick(fs, code, label: "\(title) (preview)") else { return false }
-        record(UUID().uuidString, title,
-               undo: { [weak self] in self?.applyFootswitchClick(fs, old, label: "Undo: \(title)") },
-               redo: { [weak self] in self?.applyFootswitchClick(fs, code, label: "Redo: \(title)") })
+        record(UUID().uuidString, title, .footswitch(fs: fs, old: old, new: code))
         return true
     }
 
@@ -451,26 +623,19 @@ final class StompMIDI: ObservableObject {
     }
 
     /// A slot's pedal and its values in the current scene, to put back with Undo.
-    private struct SlotSnapshot {
-        let code: UInt32?       // nil = the slot is empty
-        let category: UInt8?
-        let on: Bool
-        let values: [Double]    // the 25 values of the current scene
-    }
-
-    private func snapshotSlot(_ slot: Int) -> SlotSnapshot {
+    private func snapshotSlot(_ slot: Int) -> StompSlotSnapshot {
         let values = (0..<25).map { param -> Double in
             let index = valueIndex(slot: slot, param: param)
             return effectValues.indices.contains(index) ? effectValues[index] : 0
         }
-        return SlotSnapshot(code: slotCodes.indices.contains(slot) ? slotCodes[slot] : nil,
-                            category: slotCategories.indices.contains(slot) ? slotCategories[slot] : nil,
-                            on: slotStates.indices.contains(slot) ? slotStates[slot] : false,
-                            values: values)
+        return StompSlotSnapshot(code: slotCodes.indices.contains(slot) ? slotCodes[slot] : nil,
+                                 category: slotCategories.indices.contains(slot) ? slotCategories[slot] : nil,
+                                 on: slotStates.indices.contains(slot) ? slotStates[slot] : false,
+                                 values: values)
     }
 
     /// Put a slot's pedal back with that pedal's values in the current scene.
-    private func restoreSlot(_ slot: Int, _ snapshot: SlotSnapshot, label: String) {
+    private func restoreSlot(_ slot: Int, _ snapshot: StompSlotSnapshot, label: String) {
         guard let code = snapshot.code, let category = snapshot.category else {
             applySlotAlgorithm(slot: slot, category: 0xFF, code: 0xFFFFFFFF, on: false, name: nil, label: label)
             return
@@ -659,6 +824,174 @@ final class StompMIDI: ObservableObject {
         if let folder { onBackupFinished?(folder, saved, missing, stopped) }
     }
 
+    // MARK: - Restore Stomp patches from a backup folder
+
+    /// Write patches from a backup folder back to the same slots on the Stomp.
+    /// Each patch uses the imported preset command 0x01000001 (`u32 patch` +
+    /// the patch data, the same bytes the backup saved). The Stomp answers with
+    /// 0x06000000. The caller must ask "fuck, yeah" / "fuck, no" first.
+    @discardableResult
+    func startStompRestore(patches: [(index: Int, raw: [UInt8])]) -> Bool {
+        guard isOutputConnected else {
+            restoreMessage = "Connect the Ampero II Stomp with USB first. Nothing was written."
+            return false
+        }
+        guard !isRestoring, !isBackingUp else { return false }
+        guard pendingEditCount == 0 else {
+            restoreMessage = "Save or cancel your changes first. Restoring patches reloads the current patch and drops unsaved edits."
+            return false
+        }
+        guard pendingSend == nil else {
+            restoreMessage = "Answer the open question about saving first, then start the restore."
+            return false
+        }
+        guard !namUploading else {
+            restoreMessage = "Wait for the NAM upload to finish first, then start the restore."
+            return false
+        }
+        guard let original = currentPresetNumber else {
+            restoreMessage = "Read the current patch first (Read name or Read patch on the Stomp page)."
+            return false
+        }
+        var seen = Set<Int>()
+        let queue: [(index: Int, raw: [UInt8])] = patches
+            .filter { (0..<300).contains($0.index) && $0.raw.count == 5068 }
+            .sorted { $0.index < $1.index }
+            .filter { seen.insert($0.index).inserted }
+        guard !queue.isEmpty else {
+            restoreMessage = "The backup holds no usable Stomp patch files."
+            return false
+        }
+        cancelLoadRetry()
+        restoreQueue = queue
+        restoreOriginal = original
+        restorePosition = 0
+        restoreAttempts = 0
+        restoreDone = 0
+        restoreTotal = queue.count
+        restoreFailed = []
+        isRestoring = true
+        isReloading = true   // the app's own writing: no info queries, no UI jumps
+        addLog("Restore", "Restore Stomp patches from the backup: \(queue.count) patch\(queue.count == 1 ? "" : "es")")
+        sendRestorePatch()
+        return true
+    }
+
+    /// Stop a running restore and put the Stomp back on the patch it had.
+    func cancelStompRestore() {
+        guard isRestoring else { return }
+        finishRestore(stopped: true)
+    }
+
+    /// The Stomp answered the imported patch (0x06000000). One patch is in
+    /// flight at a time, so the answer belongs to the patch we wait on.
+    private func restoreAck(ok: Bool, number: Int?) {
+        guard isRestoring, restorePosition < restoreQueue.count else { return }
+        let item = restoreQueue[restorePosition]
+        restoreTimer?.cancel()
+        restoreTimer = nil
+        if ok {
+            restoreDone += 1
+            let echoed = number.map { " (the Stomp reports patch \($0))" } ?? ""
+            addLog("Restore", "Patch \(patchLabel(item.index)) written to the Stomp.\(echoed)")
+        } else {
+            restoreFailed.append(item.index)
+            addLog("Restore", "Patch \(patchLabel(item.index)): the Stomp did not accept the data. Skipped.")
+        }
+        restorePosition += 1
+        restoreAttempts = 0
+        sendRestorePatch()
+    }
+
+    private func sendRestorePatch() {
+        guard isRestoring else { return }
+        guard restorePosition < restoreQueue.count else {
+            finishRestore(stopped: false)
+            return
+        }
+        let item = restoreQueue[restorePosition]
+        restoreMessage = "Writing patch \(restorePosition + 1) of \(restoreTotal): \(patchLabel(item.index))…"
+        var payload = le32(UInt32(item.index))
+        payload.append(contentsOf: item.raw)
+        restoreFrames = vendorFrames(cmd: 0x01000001, payload: payload)
+        restoreFrameIndex = 0
+        if restoreAttempts == 0 {
+            addLog("Restore", "Send patch \(patchLabel(item.index)) to the Stomp")
+        }
+        sendNextRestoreFrame()
+        scheduleRestoreTimeout()
+    }
+
+    private func sendNextRestoreFrame() {
+        guard isRestoring else { return }
+        if restoreFrameIndex >= restoreFrames.count {
+            restoreMessage = "Waiting for the Stomp to confirm patch \(restorePosition + 1) of \(restoreTotal)…"
+            return
+        }
+        let label = "Restore \(patchLabel(restoreQueue[restorePosition].index)) \(restoreFrameIndex + 1)/\(restoreFrames.count)"
+        _ = sendRaw(restoreFrames[restoreFrameIndex], label: label, log: false)
+        restoreFrameIndex += 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.008) { [weak self] in self?.sendNextRestoreFrame() }
+    }
+
+    private func scheduleRestoreTimeout() {
+        restoreTimer?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.isRestoring, self.restorePosition < self.restoreQueue.count else { return }
+            let item = self.restoreQueue[self.restorePosition]
+            self.restoreAttempts += 1
+            if self.restoreAttempts < 2 {
+                self.addLog("Restore", "No answer for \(self.patchLabel(item.index)). Sending it again.")
+                self.sendRestorePatch()
+            } else {
+                self.restoreFailed.append(item.index)
+                self.addLog("Restore", "No answer for \(self.patchLabel(item.index)). Skipped.")
+                self.restorePosition += 1
+                self.restoreAttempts = 0
+                self.sendRestorePatch()
+            }
+        }
+        restoreTimer = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0, execute: work)
+    }
+
+    private func finishRestore(stopped: Bool = false, refusal: String? = nil) {
+        restoreTimer?.cancel()
+        restoreTimer = nil
+        isRestoring = false
+        restoreFrames = []
+        let done = restoreDone
+        let total = restoreTotal
+        let failed = restoreFailed
+        let original = restoreOriginal
+        restoreOriginal = nil
+        isReloading = false
+        // Go back to the patch the Stomp had before the restore and read it
+        // again: if the restore replaced it, the app now shows the new data.
+        if let original {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                guard let self else { return }
+                self.sendPatchChange(original)
+                self.currentPresetNumber = original
+                self.sendInfoQuery()
+                self.reloadCurrentPatch()
+                self.waitForPreset()
+            }
+        }
+        let text: String
+        if let refusal {
+            text = "\(refusal) \(done) of \(total) patches were written before it stopped."
+        } else if stopped {
+            text = "Restore stopped. \(done) of \(total) patches were written before you stopped it."
+        } else if failed.isEmpty {
+            text = "All \(total) patches written to the Stomp."
+        } else {
+            text = "\(done) of \(total) patches written to the Stomp. \(failed.count) patch\(failed.count == 1 ? "" : "es") did not answer and were skipped."
+        }
+        restoreMessage = text
+        addLog("Restore", text)
+    }
+
     /// Store the edit buffer in the patch slot on the Stomp (save preset).
     @discardableResult
     func saveCurrentPatch() -> Bool {
@@ -821,12 +1154,18 @@ final class StompMIDI: ObservableObject {
                 guard let self, self.reloadGeneration == generation else { return }
                 self.isReloading = false
                 self.currentPresetNumber = number
+                // The Stomp settled on another patch than the saved undo list: drop the list.
+                if let pending = self.pendingHistory, pending.patchNumber != number {
+                    self.pendingHistory = nil
+                    self.deleteHistoryFile()
+                }
             }
         }
     }
 
     private func sendPatchChange(_ zeroBased: Int) {
         let zeroBased = min(max(zeroBased, 0), 299)
+        requestedPatch = zeroBased
         let bankMSB = zeroBased / 128
         let program = zeroBased % 128
         receivedBankMSB = bankMSB
@@ -838,6 +1177,11 @@ final class StompMIDI: ObservableObject {
     private func handlePatchInfo(_ number: Int) {
         guard !isReloading else { return }   // step messages of our own read are not news
         currentPresetNumber = number
+        if let pending = pendingHistory, pending.patchNumber != number {
+            // The Stomp is on another patch than the saved undo list: drop the list.
+            pendingHistory = nil
+            deleteHistoryFile()
+        }
         if wantsPresetAfterInfo, pendingEditCount == 0 {
             wantsPresetAfterInfo = false
             cancelLoadRetry()
@@ -1554,6 +1898,9 @@ final class StompMIDI: ObservableObject {
                 }
                 namStatus = what + " Check the Stomp screen and try again."
                 addLog("INFO", "NAM command 0x\(String(format: "%08X", namPendingCommand)) refused by the Stomp (byte offset \(at))")
+            } else if isRestoring {
+                let at = data.count >= 13 ? (Int(data[11]) | (Int(data[12]) << 7)) : 0
+                finishRestore(refusal: "The Stomp refused the patch data (error near byte \(at)).")
             }
             return true
         }
@@ -1608,6 +1955,10 @@ final class StompMIDI: ObservableObject {
             let acked = data.count >= 4 ? u32(data, 0) : 0
             let ok = data.count >= 8 && u32(data, 4) == 1
             let number: Int? = data.count >= 12 ? Int(u32(data, 8)) : nil
+            if isRestoring, acked == 0x01000001 {
+                restoreAck(ok: ok, number: number)
+                return true
+            }
             guard namUploading, ok, acked == namPendingCommand,
                   number == nil || number == namPendingSlot else { return true }
             namAckTimeout?.cancel()
@@ -1697,6 +2048,8 @@ final class StompMIDI: ObservableObject {
                     sysexBuffer = []
                     if let preset = presetReader.handle(frame: frame) {
                         cancelLoadRetry()
+                        let arrivedPatch = requestedPatch ?? currentPresetNumber
+                        requestedPatch = nil
                         if isBackingUp {
                             backupReceived(preset, raw: presetReader.lastRaw)
                             continue
@@ -1710,7 +2063,7 @@ final class StompMIDI: ObservableObject {
                         footswitchClick = preset.footswitchClick
                         ctrlTargets = preset.ctrlTargets
                         slotStates = (0..<12).map { sceneOn[currentScene * 12 + $0] }
-                        clearEditHistory()
+                        handlePresetArrived(preset, patch: arrivedPatch)
                         // A patch that changed on the Stomp itself (Patch ±, Bank ±,
                         // a footswitch, another app) sends the full patch data but no
                         // patch number. Ask for the number, so the app follows it.

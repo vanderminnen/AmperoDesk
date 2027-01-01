@@ -136,7 +136,7 @@ enum AmperoBackup {
             ],
             "amperoControlBanksSaved": controlBanks.map { $0 as Any } ?? NSNull(),
             "files": files.sorted(),
-            "howToUse": "patches/*.raw are the patch data the Stomp sent over USB MIDI for each stored patch. Ampero Desk can read them; restoring them to the Stomp is not built into this version. ampero-control-banks.json is the file the app itself stores in ~/Library/Application Support/AmperoDesk/.",
+            "howToUse": "patches/*.raw are the patch data the Stomp sent over USB MIDI for each stored patch. To put them back, open Ampero Desk, go to Advanced, press Restore from backup…, pick this folder and confirm with fuck, yeah. ampero-control-banks.json is the file the app itself stores in ~/Library/Application Support/AmperoDesk/.",
         ]
         if let data = try? JSONSerialization.data(withJSONObject: info, options: [.prettyPrinted, .sortedKeys]) {
             try? data.write(to: folder.appendingPathComponent("manifest.json"), options: .atomic)

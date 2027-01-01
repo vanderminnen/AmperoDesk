@@ -1,0 +1,42 @@
+name: Release installer
+
+# Builds the app and the .dmg installer on a macOS runner, then attaches the
+# disk image to the GitHub release for the tag. Run it by pushing a version
+# tag (for example v1.1.0), or by hand from the Actions tab.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build app and disk image
+        run: ./Scripts/make-installer.sh release
+
+      - name: Attach the disk image to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
+          DMG="dist/AmperoDesk-$VERSION.dmg"
+          TAG="${GITHUB_REF_TYPE:-}"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            TAG="v$VERSION"
+          fi
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "Ampero Desk $VERSION" --generate-notes
+          fi
+          gh release upload "$TAG" "$DMG" --clobber
+          echo "Attached $DMG to release $TAG"
+          shasum -a 256 "$DMG"

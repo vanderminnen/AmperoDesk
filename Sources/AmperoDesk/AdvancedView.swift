@@ -215,41 +215,20 @@ struct AdvancedView: View {
         }
     }
 
-    /// The manual PDF that ships inside the app bundle.
-    private var manualURL: URL? {
-        Bundle.main.url(forResource: "UserManual", withExtension: "pdf")
-    }
-
     private func openManual() {
-        guard let url = manualURL else {
+        if UserManual.open() {
+            manualMessage = nil
+        } else {
             manualMessage = "This build of the app has no manual file inside it. Build the app with Scripts/build-app.sh to include it."
-            return
         }
-        manualMessage = nil
-        NSWorkspace.shared.open(url)
     }
 
     private func saveManual() {
-        guard let source = manualURL else {
-            manualMessage = "This build of the app has no manual file inside it. Build the app with Scripts/build-app.sh to include it."
-            return
-        }
-        let panel = NSSavePanel()
-        panel.title = "Save the Ampero Desk user manual"
-        panel.message = "Choose where to save the manual PDF."
-        panel.prompt = "Save manual"
-        panel.nameFieldStringValue = "Ampero Desk User Manual.pdf"
-        panel.allowedFileTypes = ["pdf"]
-        panel.canCreateDirectories = true
-        guard panel.runModal() == .OK, let target = panel.url else { return }
-        do {
-            if FileManager.default.fileExists(atPath: target.path) {
-                try FileManager.default.removeItem(at: target)
-            }
-            try FileManager.default.copyItem(at: source, to: target)
-            manualMessage = "Saved the manual to \(target.path)"
-            NSWorkspace.shared.activateFileViewerSelecting([target])
-        } catch {
+        guard let result = UserManual.saveCopy() else { return }
+        switch result {
+        case .success(let url):
+            manualMessage = "Saved the manual to \(url.path)"
+        case .failure(let error):
             manualMessage = "Could not save the manual: \(error.localizedDescription)"
         }
     }

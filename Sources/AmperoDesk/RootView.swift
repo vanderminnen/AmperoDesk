@@ -7,6 +7,7 @@ struct RootView: View {
     @EnvironmentObject var bridge: BLEMidiBridge
     @State private var section: AppSection = .control
     @State private var labOpen = false
+    @State private var helpOpen = false
     @StateObject private var library = ToneLibrary()
     @StateObject private var toneSession = Tone3000Session()
 
@@ -72,6 +73,12 @@ struct RootView: View {
         }
         .background(Palette.background)
         .ignoresSafeArea(.container, edges: .top)
+        .sheet(isPresented: $helpOpen) {
+            HelpView()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openAmperoHelp)) { _ in
+            helpOpen = true
+        }
                     .alert("Save to the Ampero II Stomp?", isPresented: sendPromptShown, presenting: midi.pendingSend) { _ in
                 Button("fuck, no", role: .cancel) { midi.cancelPendingSend() }
                 Button("fuck, yeah") { midi.approvePendingSend() }

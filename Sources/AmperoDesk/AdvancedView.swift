@@ -15,7 +15,6 @@ struct AdvancedView: View {
     @State private var lastBanks: Int?
     @State private var showRestore = false
     @StateObject private var updates = UpdateChecker()
-    @State private var tokenDraft: String = ""
 
     var body: some View {
         ScrollView {
@@ -241,27 +240,10 @@ struct AdvancedView: View {
                     }
                 }
                 Divider().overlay(Palette.stroke).padding(.vertical, 2)
-                Text("The GitHub repository is private. Checking works only when the release is visible to this Mac without a token, or with a token below. The token stays on this Mac.")
+                Text("The app only reads the release list from GitHub. It never sends your patches, banks or settings anywhere.")
                     .font(.system(size: 10))
                     .foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 8) {
-                    TextField("GitHub token (optional, for a private repository)", text: $tokenDraft)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(Palette.text)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Palette.background))
-                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(Palette.stroke, lineWidth: 1))
-                        .frame(maxWidth: 360)
-                    Button("Save token") {
-                        updates.token = tokenDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                    }
-                    .buttonStyle(PillButtonStyle(color: Palette.muted, filled: false, compact: true))
-                    .disabled(tokenDraft.trimmingCharacters(in: .whitespacesAndNewlines) == updates.token)
-                }
-                .onAppear { tokenDraft = updates.token }
             }
         }
     }

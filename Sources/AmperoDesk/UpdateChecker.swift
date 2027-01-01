@@ -20,18 +20,11 @@ final class UpdateChecker: ObservableObject {
     }
 
     static let repo = "vanderminnen/AmperoDesk"
-    static let tokenKey = "updateToken"
 
     @Published var state: State = .idle
 
     var currentVersion: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.0.0"
-    }
-
-    /// Optional GitHub token. Only needed while the repository is private.
-    var token: String {
-        get { UserDefaults.standard.string(forKey: Self.tokenKey) ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: Self.tokenKey) }
     }
 
     var feedURL: URL {
@@ -45,10 +38,6 @@ final class UpdateChecker: ObservableObject {
         request.timeoutInterval = 15
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("AmperoDesk/\(currentVersion)", forHTTPHeaderField: "User-Agent")
-        let token = self.token.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
         let current = currentVersion
         URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
             let result = Self.parse(data: data, response: response as? HTTPURLResponse, error: error, current: current)
@@ -62,10 +51,10 @@ final class UpdateChecker: ObservableObject {
         }
         let status = response?.statusCode ?? 0
         if status == 401 || status == 403 {
-            return .failed("GitHub refused the request (code \(status)). Add a GitHub token below if the repository is private.")
+            return .failed("GitHub refused the request (code \(status)). Try again later.")
         }
         if status == 404 {
-            return .failed("GitHub has no release for this app yet. A private repository also answers like this until a token is added.")
+            return .failed("GitHub has no release for this app yet.")
         }
         guard status == 200, let data, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return .failed("GitHub sent an answer the app could not read (code \(status)).")

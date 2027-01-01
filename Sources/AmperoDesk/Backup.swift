@@ -124,7 +124,7 @@ enum AmperoBackup {
         }
         let missingText = stompMissing.map { String(format: "P%02d-%d", $0 / 3, $0 % 3 + 1) }
         let info: [String: Any] = [
-            "app": "Ampero Desk 1.0",
+            "app": "Ampero Desk \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")",
             "savedAt": ISO8601DateFormatter().string(from: Date()),
             "folder": folder.path,
             "stompPatches": [

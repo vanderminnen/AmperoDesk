@@ -100,6 +100,15 @@ struct RootView: View {
         Binding(get: { control.pendingWrite != nil }, set: { _ in })
     }
 
+    /// "Intel Mac" or "Apple silicon", from the architecture this build runs on.
+    private var archName: String {
+        #if arch(arm64)
+        return "Apple silicon"
+        #else
+        return "Intel Mac"
+        #endif
+    }
+
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Room for the window controls, then the brand.
@@ -179,7 +188,7 @@ struct RootView: View {
                 deviceLine(icon: "guitars", label: "Stomp", connected: midi.isOutputConnected, color: Palette.teal)
                 deviceLine(icon: "arrow.triangle.swap", label: "Bridge", connected: bridge.isConnected && midi.isOutputConnected, color: Palette.violet)
                 Divider().overlay(Palette.stroke).padding(.vertical, 2)
-                Text("Ampero Desk 1.0 · Intel Mac")
+                Text("Ampero Desk \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0") · \(archName)")
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(Palette.muted.opacity(0.6))
             }

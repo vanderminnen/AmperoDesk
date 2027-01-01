@@ -24,6 +24,7 @@ You need macOS 13 or newer.
 - **Tone3000:** open tone3000.com inside the app and download NAM tones into My Library.
 - **MIDI Bridge:** send wireless MIDI from the Ampero Control to other apps.
 - **Updates:** check for a newer release from the Advanced page.
+- **User manual:** open the manual PDF or save a copy from the Advanced page. The source is `docs/UserManual.html` and the built PDF is `Resources/UserManual.pdf`.
 
 ## Build from source
 

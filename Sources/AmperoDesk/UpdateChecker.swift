@@ -50,8 +50,11 @@ final class UpdateChecker: ObservableObject {
             return .failed("Could not reach GitHub: \(error.localizedDescription)")
         }
         let status = response?.statusCode ?? 0
-        if status == 401 || status == 403 {
-            return .failed("GitHub refused the request (code \(status)). Try again later.")
+        if status == 403 || status == 429 {
+            return .failed("GitHub refused the request (code \(status)). This is often a short GitHub rate limit. Try again in a few minutes.")
+        }
+        if status == 401 {
+            return .failed("GitHub refused the request (code 401). Try again later.")
         }
         if status == 404 {
             return .failed("GitHub has no release for this app yet.")

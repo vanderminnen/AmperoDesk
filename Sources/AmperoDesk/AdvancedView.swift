@@ -15,6 +15,7 @@ struct AdvancedView: View {
     @State private var lastBanks: Int?
     @State private var showRestore = false
     @StateObject private var updates = UpdateChecker()
+    @State private var manualMessage: String?
 
     var body: some View {
         ScrollView {
@@ -25,6 +26,7 @@ struct AdvancedView: View {
                     resultCard(lastFolder)
                 }
                 restoreCard
+                manualCard
                 updatesCard
                 aboutCard
                 tone3000Card
@@ -173,6 +175,82 @@ struct AdvancedView: View {
                     Spacer(minLength: 0)
                 }
             }
+        }
+    }
+
+    private var manualCard: some View {
+        Panel {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionTitle(title: "User manual",
+                             subtitle: "Read the manual or save a copy of the PDF",
+                             icon: "book")
+                Text("The manual explains every page of Ampero Desk in simple words: the Ampero Control, the Ampero II Stomp, Link Pedals, MIDI Bridge, Tone3000, My Library, backup, restore and updates. It also has safety notes and answers to common problems.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Button {
+                        openManual()
+                    } label: { Label("Open the manual", systemImage: "book") }
+                        .buttonStyle(PillButtonStyle(color: Palette.accent, filled: true, compact: true))
+                        .help("Open the Ampero Desk user manual PDF in Preview.")
+                    Button {
+                        saveManual()
+                    } label: { Label("Save a copy…", systemImage: "arrow.down.doc") }
+                        .buttonStyle(PillButtonStyle(color: Palette.teal, filled: true, compact: true))
+                        .help("Save the user manual PDF to a folder you choose, for example to print it or to read it on another device.")
+                    Text("PDF · about 8 pages")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Palette.muted)
+                    Spacer(minLength: 0)
+                }
+                if let manualMessage {
+                    Text(manualMessage)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Palette.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+            }
+        }
+    }
+
+    /// The manual PDF that ships inside the app bundle.
+    private var manualURL: URL? {
+        Bundle.main.url(forResource: "UserManual", withExtension: "pdf")
+    }
+
+    private func openManual() {
+        guard let url = manualURL else {
+            manualMessage = "This build of the app has no manual file inside it. Build the app with Scripts/build-app.sh to include it."
+            return
+        }
+        manualMessage = nil
+        NSWorkspace.shared.open(url)
+    }
+
+    private func saveManual() {
+        guard let source = manualURL else {
+            manualMessage = "This build of the app has no manual file inside it. Build the app with Scripts/build-app.sh to include it."
+            return
+        }
+        let panel = NSSavePanel()
+        panel.title = "Save the Ampero Desk user manual"
+        panel.message = "Choose where to save the manual PDF."
+        panel.prompt = "Save manual"
+        panel.nameFieldStringValue = "Ampero Desk User Manual.pdf"
+        panel.allowedFileTypes = ["pdf"]
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let target = panel.url else { return }
+        do {
+            if FileManager.default.fileExists(atPath: target.path) {
+                try FileManager.default.removeItem(at: target)
+            }
+            try FileManager.default.copyItem(at: source, to: target)
+            manualMessage = "Saved the manual to \(target.path)"
+            NSWorkspace.shared.activateFileViewerSelecting([target])
+        } catch {
+            manualMessage = "Could not save the manual: \(error.localizedDescription)"
         }
     }
 

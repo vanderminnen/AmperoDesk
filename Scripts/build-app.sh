@@ -16,6 +16,11 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 if [ -f Resources/AppIcon.icns ]; then
   cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 fi
+if [ -f Resources/UserManual.pdf ]; then
+  cp Resources/UserManual.pdf "$APP/Contents/Resources/UserManual.pdf"
+else
+  echo "Warning: Resources/UserManual.pdf is missing; the app will not have the user manual." >&2
+fi
 # Sign with the local "AmperoDesk Local Signing" certificate when this Mac has it.
 # macOS keeps the Bluetooth permission tied to the signing certificate, so the
 # app keeps its permission across builds. Without the certificate, sign ad hoc;

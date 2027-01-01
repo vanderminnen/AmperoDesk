@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ampero Desk User Manual</title>
+<style>
+  @page { size: A4; margin: 20mm 18mm 18mm 18mm; }
+  * { box-sizing: border-box; }
+  body { font-family: Helvetica, Arial, sans-serif; font-size: 10.5pt; line-height: 1.45; color: #1c1f24; margin: 0; }
+  h1 { font-size: 26pt; margin: 0 0 4pt 0; letter-spacing: -0.5pt; }
+  h2 { font-size: 15pt; margin: 20pt 0 6pt 0; padding-bottom: 3pt; border-bottom: 2px solid #e8742c; page-break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 12pt 0 3pt 0; page-break-after: avoid; }
+  p { margin: 4pt 0; }
+  ul, ol { margin: 4pt 0 6pt 0; padding-left: 16pt; }
+  li { margin: 2pt 0; }
+  .lead { color: #4a515c; font-size: 11pt; margin-bottom: 10pt; }
+  .cover { border-top: 6px solid #e8742c; padding-top: 12pt; margin-bottom: 8pt; }
+  .meta { color: #6b7280; font-size: 9pt; }
+  .box { background: #f6f7f9; border: 1px solid #d9dde3; border-radius: 5px; padding: 8pt 10pt; margin: 8pt 0; page-break-inside: avoid; }
+  .warn { background: #fff5ec; border-color: #e8742c; }
+  .toc { background: #f6f7f9; border: 1px solid #d9dde3; border-radius: 5px; padding: 8pt 14pt; margin: 10pt 0 4pt 0; }
+  .toc ol { margin: 0; }
+  code, .kbd { font-family: Courier, monospace; font-size: 9.5pt; background: #eef0f3; padding: 0 2pt; border-radius: 2pt; }
+  .pagebreak { page-break-before: always; }
+  table { width: 100%; border-collapse: collapse; margin: 6pt 0; font-size: 9.5pt; }
+  th, td { text-align: left; vertical-align: top; border: 1px solid #d9dde3; padding: 4pt 6pt; }
+  th { background: #f0f2f5; }
+  .small { font-size: 9pt; color: #5b6270; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <h1>Ampero Desk</h1>
+  <p class="lead">User manual for the macOS app for the Hotone Ampero Control and the Ampero II Stomp.</p>
+  <p class="meta">Version 1.1.0 &nbsp;·&nbsp; macOS 13 or newer &nbsp;·&nbsp; Independent companion app. Not affiliated with Hotone Audio.</p>
+</div>
+
+<div class="toc">
+  <strong>What is in this manual</strong>
+  <ol>
+    <li>What Ampero Desk does</li>
+    <li>Install and start</li>
+    <li>The window and the sidebar</li>
+    <li>Ampero Control (Bluetooth)</li>
+    <li>Link Pedals</li>
+    <li>Ampero II Stomp (USB MIDI)</li>
+    <li>MIDI Bridge</li>
+    <li>Tone3000 and My Library</li>
+    <li>Advanced: backup, restore and updates</li>
+    <li>Safety notes</li>
+    <li>Problems and answers</li>
+  </ol>
+</div>
+
+<h2>1. What Ampero Desk does</h2>
+<p>Ampero Desk is an app for one Mac. It helps you set up two Hotone pedals:</p>
+<ul>
+  <li><strong>Ampero Control</strong> — a four-switch MIDI foot controller. Ampero Desk connects to it with Bluetooth and edits its banks and footswitches.</li>
+  <li><strong>Ampero II Stomp</strong> — a guitar amp and effects pedal. Ampero Desk connects to it with a USB cable and edits the current patch.</li>
+</ul>
+<p>You can use each page on its own. You can also link the two pedals so the Control switches change things on the Stomp.</p>
+<div class="box">
+  <strong>What you need</strong>
+  <ul>
+    <li>A Mac with macOS 13 or newer.</li>
+    <li>For the Ampero Control: Bluetooth on the Mac.</li>
+    <li>For the Ampero II Stomp: a USB cable between the Stomp and the Mac.</li>
+  </ul>
+</div>
+
+<h2>2. Install and start</h2>
+<ol>
+  <li>Download <code>AmperoDesk-1.1.0.dmg</code> from the GitHub release page.</li>
+  <li>Open the disk image. Drag <strong>Ampero Desk</strong> onto <strong>Applications</strong>. Say <em>Replace</em> if an older copy is there.</li>
+  <li>Open <strong>Applications</strong> and start <strong>Ampero Desk</strong>.</li>
+</ol>
+<p>If macOS blocks the app, open <strong>System Settings › Privacy &amp; Security</strong> and press <strong>Open Anyway</strong>. This can happen when the app was signed on one Mac and copied to another.</p>
+<p>Your patches, banks, tones and settings stay on your Mac when you replace the app with a new version.</p>
+<p>To check for a new version, open the <strong>Advanced</strong> page and press <strong>Check for updates</strong> in the <strong>App updates</strong> card. The app reads the latest release from GitHub and compares the version numbers. You can also save a copy of this manual there with <strong>Save a copy…</strong>.</p>
+
+<h2>3. The window and the sidebar</h2>
+<p>The left sidebar holds the pages of the app:</p>
+<table>
+  <tr><th>Page</th><th>What it is for</th></tr>
+  <tr><td>Ampero Control</td><td>Edit the banks and the four footswitches of the Control. Write the bank to the pedal.</td></tr>
+  <tr><td>Link Pedals</td><td>Use the Control switches to change things on the Stomp. Ready-made setups for a Stomp.</td></tr>
+  <tr><td>Ampero II Stomp</td><td>See and edit the current patch on the Stomp. Save the patch to the pedal.</td></tr>
+  <tr><td>MIDI Bridge</td><td>Send MIDI from the Control (Bluetooth) to the Stomp (USB).</td></tr>
+  <tr><td>Tone3000</td><td>Open tone3000.com and download NAM tones into My Library.</td></tr>
+  <tr><td>My Library</td><td>See the tones saved on this Mac.</td></tr>
+  <tr><td>Advanced</td><td>Backup, restore, app updates and this manual.</td></tr>
+</table>
+<p>At the bottom of the sidebar, three small lines show what is connected: <strong>Control</strong>, <strong>Stomp</strong> and <strong>Bridge</strong>. A green dot means connected. Below them you see the app version and the type of Mac.</p>
+<p>A card with a gear or a blue control can be hidden or shown. Use the eye button on the card to change this. The app remembers your choice.</p>
+
+<div class="pagebreak"></div>
+<h2>4. Ampero Control (Bluetooth)</h2>
+<h3>Connect the Control</h3>
+<ol>
+  <li>Turn the Ampero Control on.</li>
+  <li>Hold footswitches <strong>2 and 3</strong> together until the Bluetooth light flashes.</li>
+  <li>On the <strong>Ampero Control</strong> page, press <strong>Scan Bluetooth</strong> and pick your Control in the list.</li>
+</ol>
+<p>Only one app can be connected to the Control at a time. If another phone or app is connected, close it first.</p>
+<p>You can edit banks without a pedal. The changes stay on this Mac. To send them to the pedal, connect it and press <strong>Write to pedal</strong>.</p>
+
+<h3>Suggested setups for your Stomp</h3>
+<p>At the top of the Control page there are ready-made setups for the Stomp. Pick one and press <strong>Build this bank</strong>. The app fills all four footswitches for you. Examples:</p>
+<ul>
+  <li><strong>Easy patch setup</strong> — patch up, patch down, Stomp/Patch mode and tap tempo.</li>
+  <li><strong>Scenes 1–4</strong> — each switch picks a scene in the current patch.</li>
+  <li><strong>FX on and off</strong> — each switch turns one effect block on or off.</li>
+  <li><strong>Browse patches</strong>, <strong>Use the looper</strong>, <strong>Tune, tap and switch</strong>.</li>
+</ul>
+<p>Under a setup you can choose how the signal goes to the Stomp: <strong>MIDI jack</strong>, <strong>Bluetooth</strong> or <strong>USB</strong>.</p>
+
+<h3>Match the patch on the Stomp</h3>
+<p>This card copies the open patch on the Stomp onto the four Control switches. Connect the Stomp with USB, open the <strong>Ampero II Stomp</strong> page and press <strong>Read name</strong>. Then come back to this card and fill the switches.</p>
+
+<h3>Edit a bank</h3>
+<p>The <strong>Bank</strong> card shows 100 banks. Each bank has a name, a note and four footswitches. Use the arrows to change the bank number. Type a new name or note in the fields.</p>
+<p>Press a footswitch to open it. For each footswitch you set:</p>
+<ul>
+  <li><strong>Switch type:</strong> Single, Toggle, Momentary or Hold.</li>
+  <li><strong>Messages:</strong> press <strong>Add message</strong> and choose the message, such as a Control Change (CC) or a Program Change. Set the channel, the number and the value.</li>
+  <li><strong>Send to:</strong> Bluetooth, USB or MIDI.</li>
+</ul>
+<p>Press <strong>Read from pedal</strong> to load a bank from the Control. Press <strong>Write to pedal</strong> to save the bank on the Control.</p>
+<div class="box warn">
+  <strong>Important:</strong> the Control bank write is experimental. Check the pedal after a write. Do not unplug the pedal or close the app while the app writes. The app asks <em>fuck, yeah / fuck, no</em> before it writes to the pedal.
+</div>
+
+<h2>5. Link Pedals</h2>
+<p><strong>Link Pedals</strong> helps you use the four Control switches with the three switches on the Stomp. It shows all seven switches and what each one does.</p>
+<ul>
+  <li><strong>How the switches connect</strong> — a map of the seven footswitches and their tasks.</li>
+  <li><strong>Footswitch wizard</strong> — choose a task for a switch, such as change patch, change scene, turn an effect on or off, use the looper, tap tempo, open the tuner or start the drum machine. The wizard writes the right message for you.</li>
+</ul>
+<p>Use the arrows at the right of each switch to move it up or down. Then send the result to the Control with <strong>Write to pedal</strong>, or copy the bank layout.</p>
+
+<div class="pagebreak"></div>
+<h2>6. Ampero II Stomp (USB MIDI)</h2>
+<h3>Connect the Stomp</h3>
+<p>Connect the Stomp to the Mac with a USB cable. Turn the Stomp on. Open the <strong>Ampero II Stomp</strong> page. When the page shows the patch name and the controls, the Stomp is connected. If not, check the cable and press <strong>Refresh</strong>.</p>
+
+<h3>Patches</h3>
+<p>The Stomp has 300 patches: P00-1 to P99-3, three in each bank. The <strong>Patches</strong> card shows them as a grid. Press a patch to load it on the Stomp. The Stomp shows the patch you pick.</p>
+
+<h3>Edit the current patch</h3>
+<p>When you change a setting on the Stomp page, the app sends the change to the Stomp right away. The Stomp holds the change in its edit buffer. A dot or a note tells you that you have unsaved changes.</p>
+<ul>
+  <li><strong>Save patch</strong> writes the current patch to its slot on the Stomp. The old patch in that slot is replaced.</li>
+  <li><strong>Undo</strong> and <strong>Redo</strong> step through your changes in this session.</li>
+  <li><strong>Cancel</strong> drops your unsaved changes and loads the patch from the Stomp again.</li>
+</ul>
+<div class="box warn">
+  <strong>The app warns you before quit</strong> when the Stomp has unsaved changes. Choose <em>fuck, no</em> to stay, or <em>fuck, yeah, quit</em> to close the app. If you quit, the edit buffer on the Stomp keeps what was sent, but the patch is not saved to its slot.
+</div>
+<p><strong>Undo after a restart:</strong> the app keeps the undo list on this Mac. When you load the same patch again (same number and same name) after a restart, the undo list comes back. When you pick a different patch, save, or load a new patch, the old undo list is dropped.</p>
+
+<h3>What the Stomp page shows</h3>
+<ul>
+  <li><strong>FX chain</strong> — the effect blocks of the patch, such as the amp, drive, delay and reverb. Press a block to turn it on or off, or open it to change its settings.</li>
+  <li><strong>Scenes &amp; unit mode</strong> — pick a scene or change the unit mode.</li>
+  <li><strong>NAM slots</strong> — the 30 model slots on the Stomp. A NAM tone from My Library can be sent to a slot.</li>
+  <li><strong>Looper</strong> — record, play, undo and clear.</li>
+  <li><strong>Tuning &amp; utility</strong> — the tuner and other tools.</li>
+  <li><strong>Drum machine</strong> — start and stop the drum machine and change its pattern.</li>
+  <li><strong>Ampero II Stomp footswitches</strong> — shows what FS 1, FS 2 and FS 3 do in this patch, and lets you change it.</li>
+</ul>
+
+<h3>Global settings</h3>
+<p>The Global settings page holds settings for the whole Stomp, for example global EQ, input and output levels, and other options. These settings are not part of one patch. Change them here only when you mean to change them for every patch.</p>
+
+<div class="pagebreak"></div>
+<h2>7. MIDI Bridge</h2>
+<p><strong>MIDI Bridge</strong> sends MIDI messages from the Ampero Control to the Ampero II Stomp, using the Mac as the middle point:</p>
+<ol>
+  <li>Open the <strong>Ampero Control</strong> page and connect the Control with Bluetooth.</li>
+  <li>Connect the Stomp with USB and open the <strong>Ampero II Stomp</strong> page once.</li>
+  <li>Open <strong>MIDI Bridge</strong>. The first card is <strong>1 · Control</strong> and the second is <strong>2 · Stomp</strong>. Start the bridge.</li>
+</ol>
+<p>The <strong>Bridge log</strong> card shows the messages that pass through. Use it to check that a switch on the Control reaches the Stomp. Only one app can use the Control at a time, so do not start the bridge and edit the Control at the same time.</p>
+
+<h2>8. Tone3000 and My Library</h2>
+<h3>Tone3000</h3>
+<p>The <strong>Tone3000</strong> page shows the real tone3000.com website inside the app. You do not need an API key to use the website. Log in on the page with your normal Tone3000 account, search a tone, open it, and press its download button for the NAM model. The <code>.nam</code> file (or a ZIP with NAM models) is saved into <strong>My Library</strong>.</p>
+<p>There is also an <strong>API library</strong> side. It needs a free Tone3000 developer key. Paste your Publishable Key on the <strong>Advanced</strong> page in the Tone3000 card, then press <strong>Sign in with Tone3000</strong> and approve the short code on the Tone3000 page. The key and the sign-in tokens stay on this Mac. Do not put the Secret Key in the app; the app does not need it.</p>
+
+<h3>My Library</h3>
+<p><strong>My Library</strong> shows the NAM tones you downloaded or added from a folder. Each tone shows its name and model type. From My Library you can open a tone to use it on the Stomp in a NAM slot. Attaching a tone to a slot and uploading it is done on the Ampero II Stomp page.</p>
+
+<h2>9. Advanced: backup, restore and updates</h2>
+<h3>Backup</h3>
+<p>Press <strong>Save all patches &amp; settings</strong>. Choose a folder. The app makes a new folder inside it with today's date and time. The backup holds:</p>
+<ul>
+  <li><strong>Ampero II Stomp patches</strong> — all 300 patches on the pedal as <code>.raw</code> files. The app asks the Stomp for each patch in turn. The Stomp switches through the patches, then goes back to the patch you had. This takes about 3 to 5 minutes.</li>
+  <li><strong>Ampero Control banks</strong> — all banks saved in the app, with names, switches and switch settings.</li>
+  <li><strong>App settings</strong> — the settings the app stores, such as the shown or hidden cards.</li>
+</ul>
+<p>You can press <strong>Stop</strong> during a backup. The patches copied so far stay in the folder. Keep the USB cable in and the Stomp on while the backup runs. The backup only reads: it does not change your patches.</p>
+<div class="box warn">
+  A backup does not hold the tones in My Library, the NAM slots on the Stomp or the Global settings. Copy the backup folder to a USB drive or another computer with <strong>Show in Finder</strong>.
+</div>
+
+<h3>Restore</h3>
+<ol>
+  <li>Press <strong>Restore from backup…</strong> and pick a backup folder made by Ampero Desk.</li>
+  <li>The sheet shows what is inside: how many Stomp patches and which Ampero Control banks. Nothing is written yet.</li>
+  <li>Pick what to put back, then press <strong>Restore…</strong>.</li>
+  <li>The app asks <em>fuck, yeah / fuck, no</em>. Choose <em>fuck, yeah</em> to start, or <em>fuck, no</em> to stop. Nothing is written before you say yes.</li>
+</ol>
+<p>Stomp patches go back to the same patch numbers first. The app returns the Stomp to the patch it had at the end. Then the Ampero Control banks go back to the Control, one bank at a time. Keep both pedals on and the cables in until the restore ends. If a file is missing from the folder, the app skips it and shows this in the result. Do not unplug a pedal during a restore.</p>
+<div class="box warn">
+  Restore does not put back app settings, My Library tones, NAM slots or Global settings. The Ampero Control bank write is experimental: check the pedal after a restore.
+</div>
+
+<h3>App updates</h3>
+<p>Open <strong>Advanced</strong> and press <strong>Check for updates</strong> in the <strong>App updates</strong> card. The app asks GitHub for the latest release and compares the version number with the one you have.</p>
+<ul>
+  <li>If you have the newest version, the card shows this in green.</li>
+  <li>If a newer version is out, the card shows its notes and a button <strong>Open the download page</strong>. Download the disk image, open it and drag Ampero Desk onto Applications. Say <em>Replace</em>. Your data stays.</li>
+</ul>
+<p>The app only reads the release list from GitHub. It never sends your patches, banks, tones or settings anywhere.</p>
+
+<h3>User manual</h3>
+<p>The <strong>User manual</strong> card holds this document. Press <strong>Open the manual</strong> to read it in Preview, or <strong>Save a copy…</strong> to save the PDF to a folder you choose.</p>
+
+<div class="pagebreak"></div>
+<h2>10. Safety notes</h2>
+<ul>
+  <li>Do not unplug a pedal or close the app while the app writes to a pedal or restores a backup.</li>
+  <li>A backup and a restore only read or write what the app shows. Read the boxes on the Advanced page again before you count on a backup.</li>
+  <li>Writes to the Ampero Control are experimental. Check the pedal after each write.</li>
+  <li>Only one app can be connected to the Ampero Control at a time.</li>
+  <li>The app only sends data when you press a button. Checking for updates only reads from GitHub.</li>
+  <li>Ampero Desk is an independent app. It is not affiliated with Hotone Audio.</li>
+</ul>
+
+<h2>11. Problems and answers</h2>
+<table>
+  <tr><th>Problem</th><th>What to do</th></tr>
+  <tr><td>The Control does not show in the Bluetooth list.</td><td>Hold footswitches 2 and 3 until the Bluetooth light flashes. Close other apps that use the Control. Press <strong>Scan Bluetooth</strong> again.</td></tr>
+  <tr><td>The Stomp page stays empty.</td><td>Check the USB cable. Turn the Stomp off and on. Press <strong>Refresh</strong>. Close other apps that use the Stomp.</td></tr>
+  <tr><td>I changed a setting and it is not saved.</td><td>Press <strong>Save patch</strong> to write the patch to its slot. The app warns you before quit when there are unsaved changes.</td></tr>
+  <tr><td>The undo list is empty after a restart.</td><td>Load the same patch (same number and same name). The list comes back only on the patch you edited.</td></tr>
+  <tr><td>The update check shows no release.</td><td>Try again later. The check needs a working internet connection and a published release on GitHub.</td></tr>
+  <tr><td>macOS blocks the app after I copied it.</td><td>Open <strong>System Settings › Privacy &amp; Security</strong> and press <strong>Open Anyway</strong>.</td></tr>
+  <tr><td>macOS asks for Bluetooth again after an update.</td><td>Say yes. macOS ties the Bluetooth permission to the app's signature.</td></tr>
+  <tr><td>A restore stops with an error.</td><td>Keep the pedals on. Read the result card. Close other apps that use the pedal, check the cables, and run the restore again.</td></tr>
+</table>
+
+<p class="small" style="margin-top:16pt">Ampero Desk 1.1.0 · User manual · Independent companion app. Not affiliated with Hotone Audio.</p>
+
+</body>
+</html>
